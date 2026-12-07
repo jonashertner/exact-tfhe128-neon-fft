@@ -1,0 +1,33 @@
+{
+  "upload_type": "software",
+  "access_right": "open",
+  "title": "exact-tfhe128-neon-fft (v1.0.3): Six-Paradigm C11/ARM64 NEON Negacyclic Multiplier Suite, CGGI19 TFHE-128 Noise Model, Lean 4.36.0 3-Adic Ring Proofs, and Companion Manuscript",
+  "creators": [
+    {
+      "name": "Hertner, Jonas",
+      "affiliation": "Independent researcher, Zurich, Switzerland"
+    }
+  ],
+  "description": "Self-contained C11 and ARM64 NEON benchmark suite implementing six negacyclic polynomial multiplication paradigms over Z_{2^t}[X]/(X^N + 1) on Apple M5 Pro, exhaustive 2,048-bin coherent square-wave exactness tests (0 errors through L = 32; explicit L = 64 counterexample), calibrated CGGI19 noise and Core-SVP lattice-security scripts, standalone Lean 4.36.0 algebraic verification (lean/PM1_3AdicRing.lean, 12 audited theorems, standard axioms only), and camera-ready 23-page manuscript. Code license: Apache-2.0; manuscript license: CC BY 4.0.",
+  "license": "Apache-2.0",
+  "keywords": [
+    "TFHE",
+    "fully homomorphic encryption",
+    "negacyclic polynomial multiplication",
+    "ARM64 NEON",
+    "Apple Silicon",
+    "split-limb FFT",
+    "Harvey-Shoup NTT",
+    "RNS-CRT",
+    "3-adic cyclotomic splitting",
+    "SPDZ2k MPC",
+    "Lean 4"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/jonashertner/exact-tfhe128-neon-fft",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    }
+  ]
+}

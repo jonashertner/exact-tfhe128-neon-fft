@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this software or companion manuscript, please cite it as below."
+type: software
+title: "Exact Negacyclic Polynomial Multiplication over Z_{2^64} and Z_{2^128} on Apple Silicon: Six-Paradigm Shootout, High-Precision TFHE-128 Bootstrapping Speedups, and Formal Verification"
+version: "1.0.3"
+date-released: "2026-12-07"
+license: Apache-2.0
+repository-code: "https://github.com/jonashertner/exact-tfhe128-neon-fft"
+authors:
+  - family-names: "Hertner"
+    given-names: "Jonas"
+    affiliation: "Independent researcher, Zurich, Switzerland"
+    email: "jonashertner@pm.me"
+keywords:
+  - "TFHE"
+  - "fully homomorphic encryption"
+  - "negacyclic polynomial multiplication"
+  - "ARM64 NEON"
+  - "Apple Silicon"
+  - "split-limb FFT"
+  - "Harvey-Shoup NTT"
+  - "RNS-CRT"
+  - "3-adic cyclotomic splitting"
+  - "SPDZ2k MPC"
+  - "Lean 4"
