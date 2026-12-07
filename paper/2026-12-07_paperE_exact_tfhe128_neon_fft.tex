@@ -1,0 +1,954 @@
+\ifdefined\pdfinfoomitdate
+  \pdfinfoomitdate=1
+  \pdftrailerid{}
+  \pdfsuppressptexinfo=-1
+\fi
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,array,multirow}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!55!black,
+  citecolor=green!45!black,
+  urlcolor=blue!55!black,
+  pdfauthor={},
+  pdftitle={},
+  pdfsubject={},
+  pdfkeywords={},
+  pdfcreator={},
+  pdfproducer={}
+}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\ZZ}{\mathbb{Z}}
+\newcommand{\RR}{\mathbb{R}}
+\newcommand{\CC}{\mathbb{C}}
+\newcommand{\QQ}{\mathbb{Q}}
+\newcommand{\NN}{\mathbb{N}}
+\newcommand{\EE}{\mathbb{E}}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\erfc}{\operatorname{erfc}}
+\newcommand{\sgn}{\operatorname{sgn}}
+\newcommand{\llround}{\operatorname{llround}}
+\newcommand{\ulp}{\operatorname{ulp}}
+\newcommand{\eps}{\varepsilon}
+\newcommand{\us}{\,\mu\mathrm{s}}
+\newcommand{\code}[1]{{\normalfont\ttfamily\small #1}}
+\newcommand{\U}{\textunderscore\allowbreak}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title{\textbf{Exact Negacyclic Polynomial Multiplication over $\ZZ_{2^{64}}$ and $\ZZ_{2^{128}}$ on Apple Silicon: Six-Paradigm Shootout, High-Precision TFHE-128 Bootstrapping Speedups, and Formal Verification}}
+
+\author{Jonas Hertner}
+\date{7~December~2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Negacyclic polynomial multiplication in $R_{t,N} := \ZZ_{2^t}[X]/(X^N + 1)$ ($t \in \{13, 64, 128\}$, $N \in \{256, \dots, 4096\}$) is the dominant computational kernel of TFHE programmable bootstrapping (PBS), power-of-two post-quantum lattice schemes (SABER), and $\mathrm{SPDZ}_{2^k}$ multiparty computation. Because $2$ is a zero-divisor in $\ZZ_{2^t}$, $R_{t,N}$ admits no native power-of-two Number Theoretic Transform (NTT). Production TFHE implementations therefore rely on approximate floating-point FFTs (\code{f64} with $53$-bit mantissa, or double-double \code{f64x2} with $106$-bit mantissa), which encounter a hard precision floor once bootstrapping-key noise drops below $-\log_2 \sigma_{\mathrm{BSK}} > M$.
+
+We present a brutally honest, equal-engineering comparative study of \textbf{six complete algebraic and SIMD paradigms} on Apple~M5~Pro (ARM64 NEON, Apple \code{clang}~21.0.0 \code{-O3 -mcpu=native}), evaluated under adversarial exactness tests and P-core distinct-BSK DRAM streaming ($128$~MB to $512$~MB pools), together with Lean~4.36.0 kernel verification. Our findings establish five verified conclusions with explicit trade-offs:
+\begin{enumerate}[leftmargin=*,nosep,topsep=3pt]
+  \item \textbf{Apple Silicon CPU Exact Single-Multiplication Winner:} Signed-balanced 16-bit split-limb half-size ($N/2$) ARM64 NEON \code{double} FFT beats 60-bit Harvey--Shoup lazy NTT with parallel $O(K)$ RNS-CRT reconstruction by $2.03\times\text{--}2.62\times$ across $\ZZ_{2^{64}}$ ($2.20\times\text{--}2.62\times$ uncached) and $1.44\times\text{--}2.25\times$ across $\ZZ_{2^{128}}$ ($N = 512\dots 4096$). On single $128\times 32$ Cached-$B$ multiplication at $N = 4096$, Exact 8-Limb ($74.85\us$) beats fair fully-NEON exact-twiddle \code{f64x2} ($98.93\us$) by $1.32\times$ with zero bit errors.
+  \item \textbf{High-Security ($199.4$-Bit Core-SVP) TFHE-128 External Product Speedups and BSK RAM Trade-Off:} At equal gadget level $\ell$, fair NEON \code{f64x2} \emph{beats} Complete Exact 8-Limb ($0.75\times\text{--}0.86\times$). However, under our live-calibrated CGGI19 noise model with exact $(1 + kN/2)$ GLWE phase secret-key amplification at $N = 4096$, $k = 2$, and $\sigma_{\mathrm{BSK}} = 2^{-126}$ ($\beta = 683$, $199.4$-bit classical / $181.0$-bit quantum Core-SVP), eliminating FFT rounding noise cuts $\ell\colon 2 \to 1$ ($p = 48$) and $\ell\colon 4 \to 2$ ($p = 64$). In end-to-end DRAM-streaming External Products, Complete Exact 8-Limb beats fair NEON \code{f64x2} by \textbf{$1.15\times\text{--}1.33\times$} ($p = 48$) and \textbf{$1.28\times\text{--}1.38\times$} ($p = 64$), and beats Complete 4-Prime Harvey NTT by \textbf{$1.28\times\text{--}1.46\times$}. Critically, halving $\ell$ makes the \emph{raw serialized BSK} $2.0\times$ smaller, whereas the \emph{pre-transformed Fourier BSK in RAM} becomes \textbf{$2.0\times$ larger} ($2.03$~GB / $4.05$~GB vs.\ $1.01$~GB / $2.03$~GB at $n_{\mathrm{LWE}} = 900$).
+  \item \textbf{High-Precision TFHE-64 ($p = 26$) Parity Discovery:} At $N = 4096, k = 1, \sigma_{\mathrm{BSK}} = 2^{-62}$ ($198.9$-bit Core-SVP), GLWE phase amplification forces \code{f64} to $\ell = 8$ ($72.6\%$ FFT noise) versus Exact 4-Limb $\ell = 2$ ($4.0\times$ level cut), cancelling the $4.0\times$ limb expansion to reach $0.93\times$ DRAM parity ($147.5\us$ vs.\ $136.9\us$) at $1.0\times$ equal Fourier RAM and $4.0\times$ smaller serialized BSK. In contrast, standard low-precision TFHE-64 (\code{2\U 2}/\code{4\U 4}) sees zero level reduction and 1-limb \code{f64} remains $4\times\text{--}5\times$ faster.
+  \item \textbf{Honest CPU Negative Result and Uncontested Circuit Niche for 3-Adic Cyclotomic Multiplication:} Our Wave-8 3-adic cyclotomic ring multiplier over $\ZZ_{2^t}[Y]/(Y^{2m} + Y^m + 1)$ (zero modular reductions, zero extra bits via $3^{-1} \in \ZZ_{2^t}^{\times}$) loses on Apple Silicon CPU because ARM64 NEON lacks $64\times 64$ integer vector multiply instructions, yet its native \code{u64} leaf kernel runs $2.19\times$ faster than \code{u128} 2-adic Nussbaumer ($12.18\us$ vs.\ $26.65\us$ at $N = 1024$) and it dominates $\mathrm{SPDZ}_{2^k}$/Overdrive2k MPC ($20.0\times\text{--}53.3\times$ fewer Beaver triples, zero bit-decomposition/truncation), zkVMs, and FP64-less $\ZZ_{2^k}$ ASICs.
+  \item \textbf{Exactness Boundary ($L = 64$ Counterexample) and Lean~4.36.0 Verification:} Exhaustive $2{,}048$-bin coherent square-wave testing confirms zero bit errors for Exact 8-Limb through $L = 32$ ($\max |\mathrm{res}| = 0.1328$ at $L = 18$), while exhibiting an explicit \textbf{$L = 64$ counterexample} ($\max |\mathrm{res}| = 17/32 = 0.53125$, $41/4096$ errors despite $5$ integer guard bits below $2^{53}$). We cleanly separate pure-kernel Lean~4.36.0 theorems (\code{PM1\U 3AdicRing.lean}, 12 audited theorems; \code{DyadCert/TFHENoise.lean}, 8 theorems certifying $< 2^{-128}$ TFHE-128 failure probability) from empirical IEEE-754 rounding exactness.
+\end{enumerate}
+\end{abstract}
+
+\tableofcontents
+
+% ============================================================================
+\section{Introduction and Honest Experimental Thesis}
+\label{sec:intro}
+% ============================================================================
+
+Negacyclic polynomial multiplication in power-of-two cyclotomic rings
+\begin{equation}
+\label{eq:ring-def}
+  R_{t,N} \;:=\; \ZZ_{2^t}[X] / (X^N + 1), \qquad N = 2^d,\; t \ge 1,
+\end{equation}
+sits at the arithmetic core of modern lattice-based cryptography and secure computation. In torus fully homomorphic encryption (TFHE / CGGI19~\cite{CGGI2020}) and its production realization \code{TFHE-rs}~\cite{ZamaTFHErs}, every blind-rotation step performs a GLWE--GGSW External Product comprising $(k+1)^2 \ell$ negacyclic polynomial multiplications in $R_{64,N}$ or $R_{128,N}$ ($N \in \{2048, 4096\}$), where one operand is a gadget-decomposed small-coefficient polynomial and the other is a pre-transformed bootstrapping key (BSK) polynomial. In post-quantum key encapsulation, SABER~\cite{DKRV2018} operates in $R_{13,256}$. In dishonest-majority multiparty computation over rings, $\mathrm{SPDZ}_{2^k}$~\cite{CDE+2018} and Overdrive2k~\cite{OSV2020} evaluate polynomial products natively over $\ZZ_{2^k}$ where modulo-$2^k$ arithmetic avoids expensive finite-field reductions.
+
+Despite its ubiquity, $R_{t,N}$ poses a classic algebraic obstruction: because $\gcd(2, 2^t) = 2 > 1$, the ring $\ZZ_{2^t}$ contains no primitive $2N$-th root of unity, ruling out a direct negacyclic Number Theoretic Transform (NTT) modulo $2^t$. Practitioners therefore face a four-way tension between approximate floating-point FFTs, multi-prime CRT-NTT lifting, non-2-adic or 2-adic ring-native transforms (3-adic cyclotomic splitting and Nussbaumer), and Karatsuba/Toom recursion.
+
+\subsection{The Floating-Point Noise Wall in High-Precision TFHE}
+\label{subsec:noise-wall}
+
+Standard CPU implementations of TFHE~\cite{CGGI2020,ZamaTFHErs} lift negacyclic polynomials to complex floating-point arrays via half-size ($M = N/2$) real-to-complex folding and compute the product using IEEE-754 \code{binary64} (\code{f64}, $53$-bit mantissa) for $R_{64,N}$ or software double-double (\code{f64x2}, $106$-bit mantissa) for $R_{128,N}$. This approach is extraordinarily fast on modern CPUs with wide FP64 fused multiply-add (FMA) pipelines, and for standard low-precision TFHE-64 (\code{2\U 2} or \code{4\U 4} short-integer blocks, $p \in [5, 9]$ bits, $\sigma_{\mathrm{BSK}} = 2^{-48.3}$) it is essentially unbeatable.
+
+However, approximate FFTs inject an irreducible rounding-error variance proportional to $B_g^2 \cdot 2^{-2M}$ per polynomial multiplication, which is further amplified by the GLWE phase secret-key factor $(1 + kN/2)$ upon decryption. Whenever applications demand deep homomorphic circuits, high-precision fixed-point arithmetic ($p \in \{16, 26\}$ bits in TFHE-64, or $p \in \{48, 64\}$ bits in TFHE-128), and strong post-quantum security ($\sigma_{\mathrm{BSK}} = 2^{-62}$ or $2^{-126}$ at $N = 4096$, giving $\approx 199$-bit Core-SVP security), the bootstrapping-key noise falls strictly below the floating-point mantissa floor ($-\log_2 \sigma_{\mathrm{BSK}} > M$). To keep FFT rounding noise below the decoding budget, approximate FFT implementations are forced to shrink the gadget base $B_g$ and multiply the decomposition level $\ell$ by $2\times$ to $4\times$. An exact multiplier with $V_{\mathrm{FFT}} = 0$ avoids this blow-up entirely.
+
+\subsection{Brutal Honesty and Methodological Rigor}
+\label{subsec:honesty}
+
+Experimental cryptographic systems literature frequently suffers from hidden asymmetries: comparing an optimized new kernel against a scalar or unreduced baseline, benchmarking single-polynomial L1 cache hits as a proxy for gigabyte-scale bootstrapping keys, omitting output rounding and reconstruction from one side, reporting serialized key size reductions while hiding pre-transformed RAM expansion, or overclaiming what a proof assistant actually checked.
+
+In this work, we deliberately subjected our own early prototypes to an independent, adversarial cryptography and hardware referee audit. That audit uncovered five concrete pitfalls in our initial benchmarking and analysis: (i)~a $4.0\times$ sign-reversal in Fourier BSK RAM accounting; (ii)~missing output reconstruction ($+17.23\us$) and single-BSK cache reuse in Exact 8-Limb alongside unvectorized untwist/$t=1$ stages in \code{f64x2} and a half-work bug in NTT4/NTT2; (iii)~unreduced Taylor twiddles that inflated $c_{\mathrm{fft}}(\text{\code{f64x2}})$ by $20.2\times$ ($12.7$ vs.\ true $0.63$); (iv)~an omitted $(1 + kN/2)$ GLWE phase secret-key amplification factor and one under-secure $k=1, \sigma_{\mathrm{BSK}}=2^{-105}$ parameter row ($97.8$-bit Core-SVP); and (v)~an overclaim treating an integer dynamic-range bound in Lean~4 as a formal proof of IEEE-754 floating-point FFT exactness.
+
+Every one of those five defects was fixed in code, re-measured under uncontended P-core execution with $128$~MB--$512$~MB distinct-BSK streaming pools, cross-checked against an independent audit harness, and documented transparently in this manuscript. Table~\ref{tab:headline-summary} summarizes the complete, post-audit verified picture with zero hidden caveats.
+
+\begin{table}[t]
+\centering
+\caption{Executive summary of post-audit verified results on Apple~M5~Pro (P-core QoS, distinct-BSK DRAM streaming) and formal verification scope. Ratios $> 1\times$ indicate Exact Split-Limb NEON FFT is faster; ratios $< 1\times$ indicate the baseline is faster.}
+\label{tab:headline-summary}
+\resizebox{\textwidth}{!}{%
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Workload / Evaluation Axis} & \textbf{Verified Result (Clean / Audit)} & \textbf{Serialized BSK} & \textbf{Fourier BSK RAM} \\
+\midrule
+Single $\ZZ_{2^{64}}$ ($N=512..4096$) vs.\ 60b NTT & \textbf{$2.03\times\text{--}2.62\times$} ($2.20\times\text{--}2.62\times$ uncached) & $1.0\times$ equal & $1.0\times$ (2p) / $0.67\times$ (3p) \\
+Single $\ZZ_{2^{128}}$ ($N=512..4096$) vs.\ 60b NTT & \textbf{$1.44\times\text{--}2.25\times$} faster & $1.0\times$ equal & $1.0\times$ (4p Shoup) \\
+Single $128\times 32$ Cached-$B$ ($N=4096$) vs.\ \texttt{f64x2} & \textbf{$1.32\times$} ($74.85$ vs.\ $98.93\us$) & $1.0\times$ equal & $4.0\times$ ($256$ vs.\ $64$~KB) \\
+Equal-$\ell$ TFHE-128 EP ($k=1,2;\; \ell=1$) & \textbf{$0.86\times / 0.75\times$} (\texttt{f64x2} wins) & $1.0\times$ equal & $4.0\times$ larger \\
+\textbf{TFHE-128 $p=48$ ($k=2,\; \ell\colon 2 \to 1$, DRAM)} & \textbf{$1.15\times$ / $1.33\times$} vs.\ \texttt{f64x2} & \textbf{$2.0\times$ smaller} & \textbf{$2.0\times$ larger} ($2.03/1.01$~GB) \\
+\textbf{TFHE-128 $p=64$ ($k=2,\; \ell\colon 4 \to 2$, DRAM)} & \textbf{$1.38\times$ / $1.28\times$} vs.\ \texttt{f64x2} & \textbf{$2.0\times$ smaller} & \textbf{$2.0\times$ larger} ($4.05/2.03$~GB) \\
+Exact 8L vs.\ 4p Harvey NTT ($k=2,\; \ell=1,2$) & \textbf{$1.29\times\text{--}1.38\times$} / $1.28\times\text{--}1.46\times$ & $1.0\times$ equal & $1.0\times$ equal ($256$~KB/poly) \\
+TFHE-64 $p=16$ ($k=1,\; \ell\colon 2 \to 1$, DRAM) & $0.44\times$ ($96.6$ vs.\ $42.2\us$, \texttt{f64} wins) & $2.0\times$ smaller & $2.0\times$ ($0.50/0.25$~MB/EP) \\
+\textbf{TFHE-64 $p=26$ ($k=1,\; \ell\colon 8 \to 2$, DRAM)} & \textbf{$0.93\times$ / $0.92\times$} ($147.5$ vs.\ $136.9\us$) & \textbf{$4.0\times$ smaller} & \textbf{$1.0\times$ equal} ($1.00$~MB/EP) \\
+Wave-8 3-Adic CPU leaf vs.\ 2-Adic Nuss. & $2.19\times$ faster leaf ($12.18$ vs.\ $26.65\us$) & $b=0$ native & Loses to FFT/NTT on CPU \\
+Wave-8 3-Adic $\mathrm{SPDZ}_{2^k}$ MPC ($N=1024..4096$) & \textbf{$20.0\times\text{--}53.3\times$} fewer Beaver triples & Zero truncation & Native $\ZZ_{2^k}$, zero float \\
+Coherent square-wave ($N=4096$, 2{,}048 bins) & \textbf{0 err} ($L \le 32$); \textbf{FAIL at $L=64$} & \multicolumn{2}{l}{Refutes guard-bit proof ($41/4096$ err at $L=64$)} \\
+Lean~4.36.0 kernel verification (zero \texttt{sorry}) & \multicolumn{3}{l}{12 theorems (\texttt{PM1\_3AdicRing.lean}) + 8 theorems (\texttt{DyadCert/TFHENoise.lean})} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Contributions and Organization}
+\label{subsec:roadmap}
+
+Section~\ref{sec:architectures} details the algebraic structure, self-contained correctness proofs, SIMD data layouts, and post-audit engineering fixes of all six paradigms: Wave-8 3-adic cyclotomic splitting, 2-adic Nussbaumer, 60-bit Harvey--Shoup + parallel RNS CRT-NTT (plus 30-bit NEON NTT), Exact Signed-Balanced 16-bit Split-Limb NEON \code{double} FFT, Fair Fully-NEON exact-twiddle \code{f64x2}/\code{f64} FFT, and recursive even/odd negacyclic Karatsuba. Section~\ref{sec:microbench} reports the complete Apple~M5~Pro single-multiplication benchmarks across SABER, $\ZZ_{2^{64}}$, and $\ZZ_{2^{128}}$, together with a stage-by-stage $N=1024$ micro-profile diagnosing the ARM64 NEON FP64-vs-integer asymmetry. Section~\ref{sec:tfhe} develops and proves the calibrated CGGI19 GLWE-phase noise model, verifies lattice security ($\beta = 681, 683$), presents the distinct-BSK DRAM-streaming External Product shootout, and explicitly accounts for serialized-vs-Fourier memory and DRAM bandwidth sensitivity. Section~\ref{sec:exactness-lean} documents our exhaustive $2{,}048$-bin coherent square-wave exactness boundary (including an exact IEEE-754 ULP derivation of the $L = 64$ counterexample) and inventories both Lean~4.36.0 formalizations (\code{PM1\U 3AdicRing.lean} and \code{DyadCert/TFHENoise.lean}) with explicit formalization boundaries. Section~\ref{sec:regime} synthesizes a practitioner's regime map spanning CPUs, $\mathrm{SPDZ}_{2^k}$ MPC, zkVMs, and ASICs, followed by open problems, artifact inventory, and provenance.
+
+% ============================================================================
+\section{Six-Paradigm Algebraic and SIMD Architecture}
+\label{sec:architectures}
+% ============================================================================
+
+All six multipliers target exact (or calibrated approximate) multiplication in $R_{t,N} = \ZZ_{2^t}[X]/(X^N + 1)$ and are implemented in self-contained C11 with ARM64 NEON intrinsics (\code{<arm\U neon.h>}) at uniform optimization quality (\code{-O3 -mcpu=native}). For TFHE External Products, where a secret bootstrapping key polynomial $B \in R_{t,N}$ is reused across an entire session, every transform-based paradigm also provides a pre-transformed \emph{Cached-$B$} path and a small-operand \emph{gadget} path ($64\times 16$, $128\times 32$, $128\times 42$, $128\times 63$).
+
+\subsection{Paradigm~1: Wave-8 3-Adic Cyclotomic Native Ring Multiplier}
+\label{subsec:3adic}
+
+Rather than lifting $R_{t,N}$ to larger word widths or prime fields, our 3-adic cyclotomic multiplier embeds $R_{t,N}$ into the native ring
+\begin{equation}
+\label{eq:3adic-ring}
+  R_m^{(t)} \;:=\; \ZZ_{2^t}[Y] / (Y^{2m} + Y^m + 1), \qquad 2m \ge 2N - 1,
+\end{equation}
+following the radix-3 cyclotomic splitting principle of Sch\"onhage~\cite{Schonhage1977} and Cantor--Kaltofen~\cite{CantorKaltofen1991}. Because $\gcd(3, 2^t) = 1$, $3$ is a unit in $\ZZ_{2^t}$ for every $t \ge 1$, giving \emph{zero extra precision bits} ($b = 0$) and \emph{zero modular reductions}: hardware wrapping modulo $2^{64}$ or $2^{128}$ is algebraically exact.
+
+\begin{proposition}[Exact Invertibility of $3$, Unit Properties, and Cyclotomic Splitting over $\ZZ_{2^t}$]
+\label{prop:3adic-core}
+Let $t \ge 1$ and define
+\begin{equation}
+  \mathrm{inv}_3(t) \;:=\;
+  \begin{cases}
+    (2 \cdot 2^t + 1) / 3 & \text{if } t \equiv 0 \pmod{2}, \\
+    (2^t + 1) / 3         & \text{if } t \equiv 1 \pmod{2}.
+  \end{cases}
+\end{equation}
+Then:
+\begin{enumerate}[leftmargin=*,nosep,topsep=2pt]
+  \item $3 \cdot \mathrm{inv}_3(t) \equiv 1 \pmod{2^t}$. In particular, $3^{-1} \equiv 2731 \pmod{2^{13}}$, $3^{-1} \equiv \text{\code{0xaaaaaaaaaaaaaaab}} \pmod{2^{64}}$, and $3^{-1} \equiv \text{\code{0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab}} \pmod{2^{128}}$.
+  \item In the Eisenstein extension $R_w^{(t)} := \ZZ_{2^t}[w]/(w^2 + w + 1)$, $(w - 1)$, $(w^2 - 1)$, and $(w^2 - w)$ are all units for every $t \ge 1$, satisfying the exact identities in $\ZZ[w]/(w^2 + w + 1)$:
+  \begin{equation}
+  \label{eq:crt-inv-3adic}
+    (w - 1)(-2 - w) = 3, \qquad (w^2 - 1)(-1 + w) = 3, \qquad (w^2 - w)(1 + 2w) = 3,
+  \end{equation}
+  and hence $(w^2 - w)^{-1} \equiv \mathrm{inv}_3(t)\cdot(1 + 2w) \pmod{2^t}$.
+  \item For $m = T \cdot d$ with $T = 3^b \mid d$, setting $Z = Y^d$, $\zeta = Y^{d/T}$, and $\omega = Y^{3d/T}$ induces a zero-padding-free CRT isomorphism over $R_d^{(t)}$ (where $w := Y^d$ satisfies $w^2 + w + 1 = 0$):
+  \begin{equation}
+  \label{eq:3adic-split}
+    \ZZ_{2^t}[Y]/(Y^{2Td} + Y^{Td} + 1) \;\cong\; R_d^{(t)}[Z]/(Z^{2T} + Z^T + 1) \;\cong\; \frac{R_d^{(t)}[Z]}{(Z^T - w)} \times \frac{R_d^{(t)}[Z]}{(Z^T - w^2)}.
+  \end{equation}
+  Twisting by $\zeta^j$ and $\zeta^{2j}$ reduces both factors to length-$T$ cyclic DFTs over $R_d^{(t)}$ with primitive $T$-th root $\omega$, where every butterfly multiplication by $w = Y^d$ uses zero integer multiplications: $w(a_0 + a_1 w) = (-a_1) + (a_0 - a_1)w$.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+For (1), induction on $t$ gives $2^t \equiv 1 \pmod{3}$ for even $t$ and $2^t \equiv 2 \pmod{3}$ for odd $t$; hence $2\cdot 2^t + 1 \equiv 0 \pmod{3}$ (even $t$) and $2^t + 1 \equiv 0 \pmod{3}$ (odd $t$), so $\mathrm{inv}_3(t) \in \NN$ and $3 \cdot \mathrm{inv}_3(t) \in \{2\cdot 2^t + 1,\; 2^t + 1\} \equiv 1 \pmod{2^t}$.
+For (2), reducing modulo $w^2 = -1 - w$ directly checks:
+\begin{align*}
+  (w - 1)(-2 - w) &= -w^2 - w + 2 = (1 + w) - w + 2 = 3, \\
+  (w^2 - 1)(-1 + w) &= (-2 - w)(-1 + w) = -w^2 - w + 2 = 3, \\
+  (w^2 - w)(1 + 2w) &= (-1 - 2w)(1 + 2w) = -1 - 4w - 4w^2 = -1 - 4w + 4(1 + w) = 3.
+\end{align*}
+Multiplying by $\mathrm{inv}_3(t)$ yields exact inverses modulo $2^t$.
+For (3), in $R_d^{(t)}[Z]$, $(Z^T - w)(Z^T - w^2) = Z^{2T} - (w + w^2)Z^T + w^3 = Z^{2T} + Z^T + 1$. Since $(Z^T - w) - (Z^T - w^2) = w^2 - w$ is a unit in $R_d^{(t)}$ by (2), the ideals $(Z^T - w)$ and $(Z^T - w^2)$ are comaximal and CRT gives~\eqref{eq:3adic-split} with inverse reconstruction $b = (w^2 - w)^{-1}(h_2 - h_1)$ and $a = h_1 - w b$ from $(h_1, h_2) = (a + w b,\; a + w^2 b)$. Finally, $\zeta^T = Y^d = w$ and $(\zeta^2)^T = Y^{2d} = w^2$ map $Z \mapsto \zeta Z$ and $Z \mapsto \zeta^2 Z$ to cyclic convolutions modulo $Z^T - 1$, where $\omega^T = Y^{3d} = w^3 = 1$ and the pairwise differences $\omega^i - \omega^j$ divide powers of $3$ by (2), guaranteeing invertibility of the length-$T$ radix-3 DFT via $\mathrm{inv}_3(t)^b$.
+\end{proof}
+
+Every algebraic identity in Proposition~\ref{prop:3adic-core}, together with the multiplication-free radix-3 butterfly (\code{radix3Fwd}/\code{radix3Inv}) and the 3-product Karatsuba leaf formula in $R_w^{(t)}$, is machine-checked in Lean~4.36.0 in Section~\ref{subsec:lean-3adic}.
+
+Because $Y^r \pmod{Y^{2m} + Y^m + 1}$ has period $3m$, every twiddle multiplication by $Y^r$ ($0 \le r < 3m$) executes via pure cyclic shifts, negations, and subtractions with zero integer multiplications (\code{rm\U mul\U yr} in \code{algo\U 3adic.h}). Multiplications occur exclusively at the leaves $R_{d_{\mathrm{leaf}}}^{(t)}$, where each leaf uses recursive Karatsuba over $\ZZ_{2^t}$. Table~\ref{tab:3adic-trees} lists the verified optimal decomposition trees generated by \code{plan\U and\U verify.py} and implemented in \code{algo\U 3adic.h}. Notice that for $N = 1024\dots 4096$, the leaf multiplication count is $20.0\times$ to $53.3\times$ smaller than $N^2$ schoolbook multiplication, with zero bit loss and zero non-linear operations inside the transforms.
+
+\begin{table}[t]
+\centering
+\caption{Verified optimal Wave-8 3-adic cyclotomic decomposition trees in \code{algo\U 3adic.h}, with exact native $\ZZ_{2^t}$ multiplication counts and Beaver-triple reduction ratios relative to $N^2$ schoolbook.}
+\label{tab:3adic-trees}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}clccc@{}}
+\toprule
+$N$ & \textbf{Verified 3-Adic Decomposition Tree} & \textbf{Leaves} & \textbf{Native $\ZZ_{2^t}$ Muls} & \textbf{Ratio $N^2 / \text{Muls}$} \\
+\midrule
+$256$  & $R_{324}$ ($T_1 = 9, d_1 = 36$) & $18 \times R_{36}$ & $17{,}496$ & $3.75\times$ \\
+$512$  & $R_{729}$ ($T_1 = 27, d_1 = 27 \to T_2 = 3, d_2 = 9$) & $324 \times R_9$ & $34{,}992$ & $7.49\times$ \\
+$1024$ & Outer $T = 27, m = 81$ ($\to T_2 = 9, d_2 = 9$) & $486 \times R_9$ & $52{,}488$ & \textbf{$20.0\times$} \\
+$2048$ & $R_{2187}$ ($T_1 = 27, d_1 = 81 \to T_2 = 9, d_2 = 9$) & $972 \times R_9$ & $104{,}976$ & \textbf{$40.0\times$} \\
+$4096$ & $R_{4374}$ ($T_1 = 27, d_1 = 162 \to T_2 = 9, d_2 = 18$) & $972 \times R_{18}$ & $314{,}928$ & \textbf{$53.3\times$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Paradigm~2: Exact Negacyclic 2-Adic Nussbaumer}
+\label{subsec:2adic}
+
+Nussbaumer's fast polynomial transform~\cite{Nussbaumer1980} splits $X^N + 1$ ($N = M k$) into $M$ negacyclic sub-polynomials in $\ZZ_{2^{t+b}}[Y]/(Y^{2k} + 1)$ using $Y^{2k/M}$ as a symbolic $2M$-th root of unity, achieving a tight $2N$ state with zero outer zero-padding and zero modular reductions. Because dividing by $M_1 M_2 = 2^b$ requires an exact right shift by $b = \log_2 M_1 + \log_2 M_2$ bits, the internal arithmetic must widen from $t$ bits to $t + b$ bits:
+\begin{itemize}[leftmargin=*,nosep,topsep=2pt]
+  \item \textbf{SABER ($t = 13, N = 256$):} $M = 8, k = 32$ gives $b = 3$, so $t + b = 16$ fits \emph{exactly} inside native 8-wide ARM64 NEON \code{uint16x8\U t} registers.
+  \item \textbf{$\ZZ_{2^{64}}$ ($N = 512\dots 4096$):} $b \in \{8, 9, 10\}$ requires $72\text{--}74$ bits, forcing promotion from native \code{uint64\U t} to \code{\U\U uint128\U t}.
+  \item \textbf{$\ZZ_{2^{128}}$ ($N = 512\dots 4096$):} $b \in \{8, 9, 10\}$ requires $136\text{--}138$ bits, forcing promotion to a custom 3-limb \code{u192} carry-chain type (\code{common.h}).
+\end{itemize}
+Our \code{algo\U 2adic\U nussbaumer.h} implementation eliminates bit-reversal passes via Harvey DIF/GS butterfly ordering and uses flat pre-evaluated Karatsuba leaves: $256 \times (Y^8 + 1)$ ($27$ multiplications per leaf, $6{,}912$ total) at $N = 512$, $256 \times (Y^{16} + 1)$ ($81$ per leaf, $20{,}736$ total) at $N = 1024$, $512 \times (Y^{16} + 1)$ ($41{,}472$ total) at $N = 2048$, and $1024 \times (Y^{16} + 1)$ ($82{,}944$ total) at $N = 4096$.
+
+\subsection{Paradigm~3: 60-Bit Harvey--Shoup Lazy NTT + Parallel RNS-CRT and 30-Bit NEON NTT}
+\label{subsec:crt-ntt}
+
+Lifting $R_{t,N}$ to a product of $K$ NTT-friendly primes $M = \prod_{r=0}^{K-1} p_r$ yields an algebraically exact integer multiplier whenever $M > 2 N |a|_\infty |b|_\infty$. We select five 60-bit primes $p_r \equiv 1 \pmod{8192}$ ($p_r < 2^{60}$) in \code{algo\U crt\U ntt.h}:
+\begin{gather*}
+  p_0 = \text{\code{0x0fffffffffffc001}},\qquad
+  p_1 = \text{\code{0x0ffffffffffe8001}},\qquad
+  p_2 = \text{\code{0x0ffffffffffd8001}}, \\
+  p_3 = \text{\code{0x0ffffffffffc4001}},\qquad
+  p_4 = \text{\code{0x0ffffffffffc0001}}.
+\end{gather*}
+Choosing $K$ tightly per operand bit-width gives: $K = 1$ for SABER, $K = 2$ for TFHE $64\times 16$ ($M \approx 2^{120} > 2^{91}$), $K = 3$ for $64\times 64$ and TFHE $128\times 32$ ($M \approx 2^{180} > 2^{139}$), $K = 4$ for TFHE-128 $128\times 64$ ($M \approx 2^{240} > 2^{203}$), and $K = 5$ for full $128\times 128$ ($M \approx 2^{300} > 2^{267}$).
+
+Each prime lane runs Harvey's lazy Cooley--Tukey forward and Gentleman--Sande inverse negacyclic NTT~\cite{Harvey2014} with precomputed Shoup quotients $w' = \lfloor w \cdot 2^{64}/p \rfloor$, eliminating bit-reversal permutations and divisions. For RNS reconstruction into $\ZZ_{2^{64}}$ or $\ZZ_{2^{128}}$, serial Garner's algorithm exhibits $O(K^2)$ sequential data dependencies and takes $20.41\us$ for $K = 5$ at $N = 1024$. Replacing Garner with parallel $O(K)$ floating-point quotient estimation~\cite{BEHZ2016},
+\begin{equation}
+\label{eq:rns-parallel}
+  y_r := r_r (M/p_r)^{-1} \bmod p_r, \quad
+  q := \llround\!\Bigl(\sum_{r=0}^{K-1} y_r \cdot p_r^{-1}\Bigr), \quad
+  c \equiv \sum_{r=0}^{K-1} y_r (M/p_r) - q M \pmod{2^t},
+\end{equation}
+cuts 5-prime reconstruction at $N = 1024$ to $3.57\us$ ($5.7\times$ faster) while remaining 100\% exact because $\sum y_r / p_r$ lies within $2^{-48}$ of an integer whenever $|c| < M / 4$. Our post-audit revision fixed C signed-negation undefined behavior at \code{INT128\U MIN} (\code{-(u128)x} instead of \code{(u128)(-x)}) and added zero-copy direct External Product reconstructors. We also include a 30-bit ARM64 NEON \code{vqrdmulhq\U s32} Barrett 5-prime CRT-NTT~\cite{BHK+2022} for $\ZZ_{2^{64}}$.
+
+\begin{remark}[62-Bit Prime Optimization Note]
+For TFHE-128 at $\ell = 2, B_g = 2^{42}$, the maximum centered product magnitude is $N \cdot 2^{127} \cdot 2^{41} = 2^{180}$ (signed dynamic range $2^{181}$, or $2^{183}$ across $(k+1)\ell = 6$ rows). Using 62-bit primes ($p_r < 2^{62}$) yields a 3-prime product $M \approx 2^{186} > 2^{183}$, which can avoid the fourth prime required by 60-bit primes in that specific $\ell = 2$ configuration. We retain uniform 60-bit Harvey primes across all $K=1\dots 5$ lanes here and flag 62-bit 3-prime tuning as an engineering improvement for CRT-NTT.
+\end{remark}
+
+\subsection{Paradigm~4: Exact Signed-Balanced 16-Bit Split-Limb Half-Size NEON \texorpdfstring{\code{double}}{double} FFT}
+\label{subsec:exact-fft}
+
+Our CPU champion combines the half-size ($M = N/2$) real-to-complex negacyclic FFT folding of Zama \code{concrete-fft}~\cite{ZamaTFHErs} with signed-balanced 16-bit limb splitting (\code{algo\U fft\U double.h}). Every polynomial $a \in \RR[X]/(X^N+1)$ folds into $z \in \CC^M$ via
+\begin{equation}
+\label{eq:half-size-fold}
+  z_j \;=\; (a_j + i\, a_{j+M})\, e^{i \pi j / N}, \qquad j = 0, \dots, M-1,
+\end{equation}
+converting negacyclic convolution of length $N$ into a cyclic length-$M$ complex DFT. Storing $z$ in Structure-of-Arrays (SoA) layout (\code{re[M]}, \code{im[M]}) lets ARM64 NEON execute pure 2-wide \code{float64x2\U t} FMA butterflies (\code{vfmaq\U f64}, \code{vfmsq\U f64}) across Cooley--Tukey forward and Gentleman--Sande inverse stages with zero bit-reversal passes and fused $1/M$ untwist.
+
+To eliminate floating-point noise on $R_{t,N}$, each coefficient $a \in \ZZ_{2^t}$ is decomposed into $K_{\mathrm{limb}} = t/16$ signed balanced 16-bit limbs $a \equiv \sum_{s=0}^{K_{\mathrm{limb}}-1} a^{(s)} 2^{16 s} \pmod{2^t}$ with $a^{(s)} \in [-32768, 32767]$ ($K_{\mathrm{limb}} = 4$ for $\ZZ_{2^{64}}$, $K_{\mathrm{limb}} = 8$ for $\ZZ_{2^{128}}$). Because we only require the product modulo $2^t$, output limb $s \in \{0, \dots, K_{\mathrm{limb}}-1\}$ accumulates strictly lower-triangular pairs $i + j = s$:
+\begin{equation}
+\label{eq:split-limb-conv}
+  \widehat{C}^{(s)} \;=\; \sum_{\substack{0 \le i < d_g \\ 0 \le s - i < K_{\mathrm{limb}}}} \widehat{A}^{(i)} \odot \widehat{B}^{(s - i)},
+\end{equation}
+where $d_g \le K_{\mathrm{limb}}$ is the number of 16-bit limbs needed for the gadget operand $A$. Thus a single Cached-$B$ product performs only $d_g$ forward FFTs, $\sum_{s=0}^{K_{\mathrm{limb}}-1} \min(s+1, d_g)$ complex pointwise multiply-accumulates ($10$ for $64\times 64$, $4$ for $64\times 16$, $7$ for $64\times 31$, $36$ for $128\times 128$, $15$ for $128\times 32$, $21$ for $128\times 42$ at $d_g = 3$, $26$ for $128\times 63$ at $d_g = 4$), and $K_{\mathrm{limb}}$ inverse FFTs. Outputs are reconstructed via ARM64 NEON round-to-nearest-even conversion \code{vcvtnq\U s64\U f64} followed by shift-add modulo $2^t$ (\code{reconstruct\U 8limbs\U u128\U neon} and \code{reconstruct\U 4limbs\U u64\U neon}).
+
+\begin{proposition}[Overflow-Free Signed-Remainder Splitting of Arbitrary \code{int64\U t} Gadgets]
+\label{prop:split-exact}
+For any signed 64-bit integer $x \in [-2^{63}, 2^{63} - 1]$, define $u_0 := x$ and for $r = 0, 1, 2$:
+\begin{equation}
+\label{eq:split-recurrence}
+  v_r \;:=\; \bigl((u_r + 2^{15}) \bmod 2^{16}\bigr) - 2^{15} \in [-32768, 32767], \qquad
+  u_{r+1} \;:=\; \lfloor u_r / 2^{16} \rfloor + \mathbf{1}_{v_r < 0},
+\end{equation}
+and set $v_3 := u_3$. Then:
+\begin{enumerate}[leftmargin=*,nosep,topsep=2pt]
+  \item Every intermediate computation stays strictly inside $[-2^{63}, 2^{63}-1]$ (zero signed overflow in C two's-complement arithmetic), and $v_3 \in [-32768, 32768]$.
+  \item The exact integer identity $x = v_0 + 2^{16} v_1 + 2^{32} v_2 + 2^{48} v_3$ holds in $\ZZ$ (hence in $\ZZ_{2^{128}}$ with zero dropped carry into limb~$4$).
+  \item Conversely, wrapping $v_3$ modulo $2^{16}$ as \code{int16\U t} fails precisely when $x$ exceeds \code{0x7fff7fff7fff7fff} (that is, $x > 2^{63} - 2^{47} - 2^{31} - 2^{15} - 1$), where $v_3 = +32768$ wraps to $-32768$ and drops $+2^{64}$ into limb~$4$.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+Write $u_r = 2^{16} q_r + m_r$ with $q_r = \lfloor u_r / 2^{16} \rfloor$ and $m_r = u_r \bmod 2^{16} \in [0, 2^{16}-1]$. If $m_r < 2^{15}$, then $v_r = m_r \ge 0$ and $u_{r+1} = q_r$, so $v_r + 2^{16} u_{r+1} = m_r + 2^{16} q_r = u_r$. If $m_r \ge 2^{15}$, then $v_r = m_r - 2^{16} < 0$ and $u_{r+1} = q_r + 1$, so $v_r + 2^{16} u_{r+1} = (m_r - 2^{16}) + 2^{16}(q_r + 1) = u_r$. Telescoping $r = 0, 1, 2$ gives $x = v_0 + 2^{16} v_1 + 2^{32} v_2 + 2^{48} v_3$ in $\ZZ$. Since $|v_0 + 2^{16} v_1 + 2^{32} v_2| \le 32768(1 + 2^{16} + 2^{32}) < 2^{47} + 2^{31} + 2^{15} + 1$, dividing $x - (v_0 + 2^{16} v_1 + 2^{32} v_2)$ by $2^{48}$ yields $v_3 \in [-32768, 32768]$, with $v_3 = +32768$ occurring if and only if $x \ge 2^{48}\cdot 32768 - (2^{47} + 2^{31} + 2^{15}) = \text{\code{0x7fff7fff7fff8000}}$.
+\end{proof}
+
+Catching this silent carry bug during our hostile audit ($4096/4096$ errors for $B_g = 2^{64}$ when calling modular \code{split\U u64\U 4x16} into $\ZZ_{2^{128}}$, whereas $B_g = 2^{63}$ stayed safe) led directly to \code{split\U i64\U 4x16\U exact} in \code{algo\U fft\U double.h}, which passes with $0/4096$ bit errors across full signed 64-bit inputs including \code{INT64\U MAX} and \code{INT64\U MIN}.
+
+\subsection{Paradigm~5: Fair Fully-NEON Approximate \texorpdfstring{\code{f64}}{f64} and Exact-Twiddle \texorpdfstring{\code{f64x2}}{f64x2} FFT}
+\label{subsec:f64x2}
+
+To ensure an apples-to-apples comparison against Zama's production TFHE-128 design~\cite{ZamaTFHErs}, we implement a fully NEON-vectorized half-size double-double (\code{f64x2}, $106$-bit) FFT in \code{bench\U tfhe\U ep.c} representing each real value as a non-overlapping pair $(x_{\mathrm{hi}}, x_{\mathrm{lo}}) \in (\text{\code{float64x2\U t}})^2$ using Dekker/Knuth \code{TwoSum}, \code{QuickTwoSum}, and FMA \code{TwoProd} (\code{vfmaq\U f64} with \code{vnegq\U f64})~\cite{Dekker1971,HidaLiBailey2001}. Both sloppy (\code{dd2\U add}) and accurate (\code{dd2\U add\U acc}) additions are implemented for noise calibration.
+
+Three post-audit engineering upgrades ensure zero handicap on \code{f64x2}:
+\begin{enumerate}[leftmargin=*,nosep,topsep=2pt]
+  \item \textbf{100\% NEON Vectorization Including $t=1$ and Untwist:} Deinterleaved loads/stores (\code{vld2q\U f64}/\code{vst2q\U f64}) vectorize the stride-$1$ stage; \code{dd2\U mul\U f64} exploits $a_{\mathrm{lo}} = 0$ on forward gadget inputs; and \code{vrndnq\U f64} vectorizes the inverse untwist and modulo-$2^{128}$ reduction (\code{dd2\U mod\U 2\U 128\U store}). Disassembly via \code{otool -tv} verifies $614$ \code{fmla.2d}/\code{fmls.2d} instructions with strictly unfused \code{TwoSum} additions, and recompiling with \code{-ffp-contract=off} shifts single-multiply timing by $< 0.7\%$ ($98.55\us$ vs.\ $98.96\us$).
+  \item \textbf{60-Digit Exact 106-Bit Twiddle Tables:} Our pre-audit prototype evaluated 28-term unreduced Taylor series up to $|x| = \pi$, suffering $4.1$ bits of catastrophic cancellation ($\max |\cos^2\theta + \sin^2\theta - 1| = 2.14 \times 10^{-31} \approx 2^{-101.88}$) and inflating $c_{\mathrm{fft}}(\text{\code{f64x2}})$ by $20.2\times$ (from $0.63$ to $12.7$). Precomputing 60-digit \code{Decimal}-rounded $(hi, lo)$ twiddles (\code{gen\U exact\U dd\U twiddles.py} $\to$ \code{exact\U dd\U twiddles.h}) restores full 106-bit unit-circle accuracy ($\max |\cos^2\theta + \sin^2\theta - 1| = 8.26 \times 10^{-33} \approx 2^{-106.6}$).
+  \item \textbf{NEON \code{f64} Torus Reduction:} Our 53-bit \code{f64} baseline similarly uses NEON \code{vrndnq\U f64}, \code{vfmsq\U f64}, and \code{vcvtnq\U s64\U f64} (\code{f64\U mod\U 2\U 64\U neon}) for modulo-$2^{64}$ reduction.
+\end{enumerate}
+
+\subsection{Paradigm~6: Recursive Even/Odd Negacyclic Karatsuba}
+\label{subsec:karatsuba}
+
+Splitting $A(X) = A_e(X^2) + X A_o(X^2)$ and $B(X) = B_e(X^2) + X B_o(X^2)$ in $R_{t,N}$ reduces one length-$N$ negacyclic product to three length-$N/2$ negacyclic products $p_0 = A_e B_e$, $p_1 = A_o B_o$, $p_2 = (A_e + A_o)(B_e + B_o)$ modulo $Y^{N/2} + 1$, recombined via $c_0 = p_{0,0} - p_{1,N/2-1}$, $c_{2i} = p_{0,i} + p_{1,i-1}$ ($i \ge 1$), and $c_{2i+1} = p_{2,i} - p_{0,i} - p_{1,i}$. Our implementation (\code{algo\U karatsuba.h}) uses zero heap allocations inside recursion, unrolled schoolbook leaves at $N \le 16$, and 8-wide \code{uint16x8\U t} NEON for SABER.
+
+% ============================================================================
+\section{Live Apple~M5~Pro Micro-Benchmarks and Architectural Diagnosis}
+\label{sec:microbench}
+% ============================================================================
+
+\subsection{Experimental Testbed and Verification Protocol}
+\label{subsec:testbed}
+
+All live benchmarks ran on an Apple~M5~Pro (ARM64, 18 cores, 128~KB L1D cache, 16~MB shared L2 cache, 64~GB unified RAM at $\sim 273$~GB/s, supporting \code{FEAT\U RDM} and \code{FEAT\U FCMA} NEON FP64 FMA), compiled with Apple \code{clang}~21.0.0 using \code{-O3 -mcpu=native}. Latency measurements pin execution to performance cores via \code{pthread\U set\U qos\U class\U self\U np(QOS\U CLASS\U USER\U INTERACTIVE, 0)} and report medians across 11 batches ($\ge 25$~ms each) using monotonic high-resolution timers. Before timing, every exact multiplier is verified for \textbf{0 bit errors} against exact reference schoolbook multiplication across uniformly random, all-max ($2^t - 1$), signed extremal, sparse, and TFHE gadget inputs (\code{bench\U main.c}).
+
+\subsection{SABER (\texorpdfstring{$\ZZ_{2^{13}}[X]/(X^{256}+1)$}{Z\_{2\^{}13}[X]/(X\^{}256+1)})}
+\label{subsec:saber}
+
+Table~\ref{tab:saber} compares five exact paradigms on SABER. Because $13 + 13 + \log_2 256 = 34 < 53$, a single-limb half-size NEON \code{double} FFT is 100\% exact ($0.728\us$, $4.22\times$ faster than 1-prime 60-bit Harvey NTT). Notably, both NEON \code{uint16x8\U t} Karatsuba ($1.279\us$, $2.40\times$) and NEON \code{uint16x8\U t} 2-adic Nussbaumer ($1.686\us$, $1.82\times$, where $13 + 3 = 16$ bits fits cleanly in 16-bit SIMD lanes) comfortably outperform 60-bit Harvey NTT ($3.075\us$).
+
+\begin{table}[t]
+\centering
+\caption{Live Apple~M5~Pro single-multiplication benchmarks for SABER in $\ZZ_{2^{13}}[X]/(X^{256}+1)$ (\code{bench\U main.c}). All five algorithms pass with 0 bit errors on random and all-max inputs.}
+\label{tab:saber}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Algorithm (SABER, $N=256$, $t=13$)} & \textbf{Exactness} & \textbf{Median ($\mu\mathrm{s}$)} & \textbf{vs.\ 1p NTT} \\
+\midrule
+\textbf{1-Limb Half-Size NEON \texttt{double} FFT} & PASS (0 err) & \textbf{$0.728$} & \textbf{$4.22\times$} \\
+\textbf{NEON \texttt{uint16x8\_t} Karatsuba} & PASS (0 err) & \textbf{$1.279$} & \textbf{$2.40\times$} \\
+\textbf{2-Adic Nussbaumer (\texttt{uint16x8\_t} NEON, $b=3$)} & PASS (0 err) & \textbf{$1.686$} & \textbf{$1.82\times$} \\
+1-Prime 60-Bit Harvey NTT & PASS (0 err) & $3.075$ & $1.00\times$ \\
+Wave-8 3-Adic Cyclotomic (\texttt{u64}, $R_{324}$) & PASS (0 err) & $9.330$ & $0.33\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Single-Multiplication Shootout over \texorpdfstring{$\ZZ_{2^{64}}$ and $\ZZ_{2^{128}}$}{Z\_{2\^{}64} and Z\_{2\^{}128}}}
+\label{subsec:z64-z128}
+
+Tables~\ref{tab:z64} and~\ref{tab:z128} present the full single-multiplication matrices over $R_{64,N}$ and $R_{128,N}$ for $N \in \{512, 1024, 2048, 4096\}$. On $R_{64,N}$, naive 1-limb and 2-limb 32-bit \code{double} FFTs both fail exactness on $64\times 64$ with $2^{63.0}$ coefficient error, and 1-limb \code{double} FFT fails exactness on TFHE $64\times 16$ with $2^{31.7}$ ($N=512$) to $2^{34.0}$ ($N=4096$) error.
+
+Across every single degree and operand mode, \textbf{Exact Signed-Balanced 16-Bit Split-Limb Half-Size NEON \code{double} FFT} is the decisive Apple Silicon CPU winner among exact multipliers:
+\begin{itemize}[leftmargin=*,nosep,topsep=2pt]
+  \item Over $\ZZ_{2^{64}}$, Exact 4-Limb beats 60-bit Harvey + parallel RNS CRT-NTT by $2.20\times\text{--}2.62\times$ uncached ($16.92\us$ vs.\ $41.17\us$ at $N=1024$; $84.43\us$ vs.\ $185.30\us$ at $N=4096$), $2.03\times\text{--}2.46\times$ Cached-$B$ ($10.95\us$ vs.\ $24.94\us$ at $N=1024$), and $2.10\times\text{--}2.56\times$ on TFHE $64\times 16$ Cached-$B$ ($6.29\us$ vs.\ $14.88\us$ at $N=1024$).
+  \item Over $\ZZ_{2^{128}}$, Exact 8-Limb beats 60-bit Harvey + parallel RNS CRT-NTT by $1.84\times\text{--}2.25\times$ uncached ($5$p), $1.62\times\text{--}1.94\times$ Cached-$B$ ($5$p), and $1.44\times\text{--}1.65\times$ on TFHE $128\times 32$ Cached-$B$ ($3$p; or $1.92\times\text{--}2.20\times$ vs.\ $4$p).
+  \item Remarkably, on single $128\times 32$ Cached-$B$ multiplication at $N = 4096$ (P-core), Exact 8-Limb ($74.85\us$, 0 bit errors) beats fair fully-NEON exact-twiddle \code{f64x2} ($98.93\us$, 106-bit approximate) by \textbf{$1.32\times$} (confirmed at $74.68\us$ vs.\ $98.55\us$, and $75.19\us$ vs.\ $98.96\us$ under \code{-ffp-contract=off} in our independent audit).
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{Live Apple~M5~Pro single-multiplication shootout over $\ZZ_{2^{64}}[X]/(X^N + 1)$ (median $\mu\mathrm{s}/\text{mul}$, \code{bench\U main.c}). All algorithms achieve 0 bit errors unless explicitly marked non-exact. Cached-$B$ RAM denotes the pre-transformed size of one polynomial.}
+\label{tab:z64}
+\resizebox{\textwidth}{!}{%
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}clcccc@{}}
+\toprule
+$N$ & \textbf{Algorithm ($\ZZ_{2^{64}}$)} & \textbf{$64\times 64$ Uncached} & \textbf{$64\times 64$ Cached-$B$} & \textbf{TFHE $64\times 16$ Cached-$B$} & \textbf{Cached-$B$ RAM} \\
+\midrule
+\multirow{7}{*}{$512$}
+  & \textbf{Exact 4-Limb NEON \texttt{double} FFT} & \textbf{$7.32\us$} & \textbf{$4.96\us$} & \textbf{$2.86\us$} & $16$~KB \\
+  & 60-Bit Harvey + RNS CRT-NTT (3p / 2p) & $19.17\us$ & $12.18\us$ & $7.32\us$ & $24$ / $16$~KB \\
+  & 2-Adic Nussbaumer (\texttt{u128}, $b=8$) & $25.02\us$ & $16.26\us$ & $16.13\us$ & $108$~KB \\
+  & Wave-8 3-Adic Cyclotomic (native \texttt{u64}, $b=0$) & $34.14\us$ & $25.97\us$ & $25.97\us$ & $46$~KB \\
+  & 30-Bit NEON \texttt{sqrdmulh} CRT-NTT (5p) & $29.08\us$ & n/a & n/a & $10$~KB \\
+  & Karatsuba Negacyclic (\texttt{u64}) & $21.39\us$ & n/a & n/a & $64$~KB scratch \\
+  & \emph{1-Limb \texttt{double} FFT (NON-EXACT, $2^{31.7}$ err)} & \emph{$1.59\us$} & \emph{approx.} & \emph{approx.} & $4$~KB \\
+\midrule
+\multirow{6}{*}{$1024$}
+  & \textbf{Exact 4-Limb NEON \texttt{double} FFT} & \textbf{$16.92\us$} & \textbf{$10.95\us$} & \textbf{$6.29\us$} & $32$~KB \\
+  & 60-Bit Harvey + RNS CRT-NTT (3p / 2p) & $41.17\us$ & $24.94\us$ & $14.88\us$ & $48$ / $32$~KB \\
+  & Wave-8 3-Adic Cyclotomic (native \texttt{u64}, $b=0$) & $59.43\us$ & \textbf{$42.68\us$} & $42.98\us$ & $68$~KB \\
+  & 2-Adic Nussbaumer (\texttt{u128}, $b=8$) & $57.81\us$ & $43.00\us$ & $35.33\us$ & $324$~KB \\
+  & 30-Bit NEON \texttt{sqrdmulh} CRT-NTT (5p) & $61.81\us$ & n/a & n/a & $20$~KB \\
+  & Karatsuba Negacyclic (\texttt{u64}) & $64.04\us$ & n/a & n/a & $128$~KB scratch \\
+\midrule
+\multirow{5}{*}{$2048$}
+  & \textbf{Exact 4-Limb NEON \texttt{double} FFT} & \textbf{$37.91\us$} & \textbf{$26.44\us$} & \textbf{$15.05\us$} & $64$~KB \\
+  & 60-Bit Harvey + RNS CRT-NTT (3p / 2p) & $85.62\us$ & $53.61\us$ & $33.10\us$ & $96$ / $64$~KB \\
+  & Wave-8 3-Adic Cyclotomic (native \texttt{u64}, $b=0$) & $117.22\us$ & \textbf{$86.45\us$} & $86.41\us$ & $137$~KB \\
+  & 2-Adic Nussbaumer (\texttt{u128}, $b=9$) & $112.76\us$ & $87.53\us$ & $71.18\us$ & $648$~KB \\
+  & 30-Bit NEON \texttt{sqrdmulh} CRT-NTT (5p) & $119.68\us$ & n/a & n/a & $40$~KB \\
+\midrule
+\multirow{5}{*}{$4096$}
+  & \textbf{Exact 4-Limb NEON \texttt{double} FFT} & \textbf{$84.43\us$} & \textbf{$57.10\us$} & \textbf{$33.20\us$} & $128$~KB \\
+  & 60-Bit Harvey + RNS CRT-NTT (3p / 2p) & $185.30\us$ & $116.06\us$ & $69.69\us$ & $192$ / $128$~KB \\
+  & 2-Adic Nussbaumer (\texttt{u128}, $b=10$) & $240.47\us$ & $186.34\us$ & $150.42\us$ & $1{,}296$~KB \\
+  & Wave-8 3-Adic Cyclotomic (native \texttt{u64}, $b=0$) & $244.66\us$ & $197.84\us$ & $195.07\us$ & $273$~KB \\
+  & 30-Bit NEON \texttt{sqrdmulh} CRT-NTT (5p) & $243.29\us$ & n/a & n/a & $80$~KB \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Live Apple~M5~Pro single-multiplication shootout over $\ZZ_{2^{128}}[X]/(X^N + 1)$ (median $\mu\mathrm{s}/\text{mul}$, \code{bench\U main.c} and P-core \code{bench\U tfhe\U ep.c}). Speedup column reports Exact 8-Limb / baseline across Uncached ($5$p), Cached-$B$ ($5$p), and TFHE $128\times 32$ ($3$p).}
+\label{tab:z128}
+\resizebox{\textwidth}{!}{%
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}clcccc@{}}
+\toprule
+$N$ & \textbf{Algorithm ($\ZZ_{2^{128}}$)} & \textbf{$128\times 128$ Unc.} & \textbf{$128\times 128$ Cached} & \textbf{TFHE $128\times 32$ Cached} & \textbf{Speedup vs.\ NTT} \\
+\midrule
+\multirow{4}{*}{$512$}
+  & \textbf{Exact 8-Limb NEON \texttt{double} FFT} & \textbf{$16.73\us$} & \textbf{$11.98\us$} & \textbf{$6.48\us$} & \textbf{$2.25\times / 1.94\times / 1.65\times$} \\
+  & 60-Bit Harvey + RNS CRT-NTT (5p / 3p) & $37.72\us$ & $23.21\us$ & $10.66\us$ (4p: $14.25$) & $1.00\times$ \\
+  & 2-Adic Nussbaumer (\texttt{u192}, $b=8$) & $38.86\us$ & $33.61\us$ & $23.73\us$ & $0.97\times / 0.69\times / 0.45\times$ \\
+  & Wave-8 3-Adic Cyclotomic (\texttt{u128}, $b=0$) & $73.64\us$ & $58.31\us$ & $50.02\us$ & $0.51\times / 0.40\times / 0.21\times$ \\
+\midrule
+\multirow{4}{*}{$1024$}
+  & \textbf{Exact 8-Limb NEON \texttt{double} FFT} & \textbf{$39.21\us$} & \textbf{$27.08\us$} & \textbf{$15.02\us$} & \textbf{$2.02\times / 1.80\times / 1.55\times$} \\
+  & 60-Bit Harvey + RNS CRT-NTT (5p / 3p) & $79.02\us$ & $48.80\us$ & $23.34\us$ (4p: $31.17$) & $1.00\times$ \\
+  & 2-Adic Nussbaumer (\texttt{u192}, $b=8$) & $96.03\us$ & $80.72\us$ & $50.37\us$ & $0.82\times / 0.60\times / 0.46\times$ \\
+  & Wave-8 3-Adic Cyclotomic (\texttt{u128}, $b=0$) & $121.49\us$ & $94.88\us$ & $80.67\us$ & $0.65\times / 0.51\times / 0.29\times$ \\
+\midrule
+\multirow{4}{*}{$2048$}
+  & \textbf{Exact 8-Limb NEON \texttt{double} FFT} & \textbf{$89.17\us$} & \textbf{$64.55\us$} & \textbf{$36.07\us$} & \textbf{$1.88\times / 1.67\times / 1.44\times$} \\
+  & 60-Bit Harvey + RNS CRT-NTT (5p / 3p) & $167.76\us$ & $107.92\us$ & $51.94\us$ (4p: $68.97$) & $1.00\times$ \\
+  & 2-Adic Nussbaumer (\texttt{u192}, $b=9$) & $224.37\us$ & $151.26\us$ & $108.34\us$ & $0.75\times / 0.71\times / 0.48\times$ \\
+  & Wave-8 3-Adic Cyclotomic (\texttt{u128}, $b=0$) & $236.15\us$ & $203.66\us$ & $167.65\us$ & $0.71\times / 0.53\times / 0.31\times$ \\
+\midrule
+\multirow{5}{*}{$4096$}
+  & \textbf{Exact 8-Limb NEON \texttt{double} FFT} & \textbf{$193.69\us$} & \textbf{$137.15\us$} & \textbf{$74.85\us$} (P-core) & \textbf{$1.84\times / 1.62\times / 1.45\times$} \\
+  & \emph{Fair NEON \texttt{f64x2} (APPROX 106b)} & n/a & n/a & \emph{$98.93\us$} (P-core) & \emph{Ex8 is $1.32\times$ faster} \\
+  & 60-Bit Harvey + RNS CRT-NTT (5p / 3p) & $355.92\us$ & $222.74\us$ & $108.60\us$ (4p: $143.78$) & $1.00\times$ \\
+  & 2-Adic Nussbaumer (\texttt{u192}, $b=10$) & $426.31\us$ & $327.60\us$ & $223.65\us$ & $0.83\times / 0.68\times / 0.49\times$ \\
+  & Wave-8 3-Adic Cyclotomic (\texttt{u128}, $b=0$) & $590.25\us$ & $543.12\us$ & $449.84\us$ & $0.60\times / 0.41\times / 0.24\times$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Stage-by-Stage Micro-Profile at \texorpdfstring{$N = 1024$}{N = 1024}: Why Apple Silicon Favors FP64 Split-Limb FFT}
+\label{subsec:microprofile}
+
+To diagnose the microarchitectural root causes behind Tables~\ref{tab:z64} and~\ref{tab:z128}, Table~\ref{tab:profile} reports our stage-by-stage breakdown at $N = 1024$ (\code{profile\U breakdown.c}). Two hardware facts explain the entire hierarchy:
+\begin{enumerate}[leftmargin=*,nosep,topsep=2pt]
+  \item \textbf{FP64 SIMD vs.\ Scalar 64-Bit Integer Multiply:} Apple~M5~Pro executes 4+ wide 128-bit NEON FP64 FMA pipes per cycle, making a 1-limb length-512 complex FFT take only $0.93\us$ forward and $0.91\us$ inverse. By contrast, ARM64 NEON provides \emph{zero} $64\times 64$-bit integer vector multiply instructions, forcing 60-bit Harvey NTT ($3.25\us$ forward, $3.32\us$ inverse per prime) and 64-bit/128-bit ring leaves onto scalar \code{mul}/\code{umulh} units. Consequently, running 4 parallel FP64 FFTs ($3.72\us$ total) costs roughly the same as a \emph{single} 60-bit prime NTT ($3.25\us$).
+  \item \textbf{Native-\code{u64} Leaf Victory of Wave-8 3-Adic over 2-Adic Nussbaumer:} At $N = 1024$ over $\ZZ_{2^{64}}$, Wave-8 3-adic executes $2.53\times$ more leaf multiplications ($52{,}488$ vs.\ $20{,}736$), yet its leaf kernel runs \textbf{$2.19\times$ faster} ($12.18\us$ vs.\ $26.65\us$) because $b = 0$ keeps every multiply inside native 1-instruction \code{u64} arithmetic, whereas 2-adic Nussbaumer's $b = 8$ lift forces multi-instruction \code{u128} multiplications. This lets Wave-8 3-adic edge out 2-adic Nussbaumer on Cached-$B$ $\ZZ_{2^{64}}$ at $N = 1024$ ($42.68\us$ vs.\ $43.00\us$) and $N = 2048$ ($86.45\us$ vs.\ $87.53\us$) with $4.7\times$ smaller Cached-$B$ RAM ($68$ vs.\ $324$~KB), and beat 30-bit NEON 5p CRT-NTT at $N = 1024, 2048$. Its CPU bottleneck is the memory-intensive radix-3 cyclic-shift forward/inverse transforms ($13.38\us + 17.31\us$).
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\caption{Stage-by-stage micro-profile on Apple~M5~Pro at $N = 1024$ (\code{profile\U breakdown.c}).}
+\label{tab:profile}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Kernel ($N = 1024$)} & \textbf{Fwd} & \textbf{Leaf / Pointwise} & \textbf{Inv} & \textbf{Reconstruction} \\
+\midrule
+1-Limb Half-Size NEON \texttt{double} FFT & $0.93\us$ & FMA \texttt{float64x2\_t} & $0.91\us$ & \texttt{vcvtnq\_s64\_f64} \\
+1-Prime 60-Bit Harvey NTT (5p RNS) & $3.25\us$ & Shoup scalar \texttt{umulh} & $3.32\us$ & $3.57\us$ (vs.\ $20.41\us$ Garner) \\
+Wave-8 3-Adic Cyclotomic (native \texttt{u64}) & $13.38\us$ & \textbf{$12.18\us$} ($52{,}488$ \texttt{u64}) & $17.31\us$ & Native wrap ($0\us$) \\
+2-Adic Nussbaumer (\texttt{u128}, $\ZZ_{2^{64}}$) & $8.89\us$ & $26.65\us$ ($20{,}736$ \texttt{u128}) & $10.05\us$ & Right shift $\gg 8$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Calibrated CGGI19 Noise Model, Lattice Security, and DRAM-Streaming External Products}
+\label{sec:tfhe}
+% ============================================================================
+
+Single-multiplication speed does not directly predict end-to-end TFHE programmable bootstrapping (PBS) latency, because an External Product executes $(k+1)\ell$ forward transforms, $(k+1)^2 \ell$ pointwise multiplies against distinct pre-transformed BSK polynomials streamed from RAM, and $(k+1)$ inverse transforms with output reconstruction, while the required level $\ell$ itself depends on the FFT rounding noise.
+
+\subsection{Empirical FFT Noise Calibration and GLWE Phase Secret-Key Amplification}
+\label{subsec:noise-model}
+
+For a single negacyclic multiplication between a uniform torus BSK polynomial in $[-1/2, 1/2)^N$ (variance $1/12$) and a balanced gadget polynomial in $[-B_g/2, B_g/2)^N$ (variance $B_g^2/12$), an $M$-bit mantissa floating-point FFT induces output rounding variance
+\begin{equation}
+\label{eq:vfft-1mul}
+  V_{\mathrm{FFT,1mul}} \;=\; c_{\mathrm{fft}} \cdot N (\log_2 N) \cdot \frac{B_g^2}{144} \cdot 2^{-2M}.
+\end{equation}
+Live empirical calibration against exact $\ZZ_{2^{64}}$ and $\ZZ_{2^{128}}$ schoolbook products in \code{bench\U tfhe\U ep.c} Part~1 yields:
+\begin{itemize}[leftmargin=*,nosep,topsep=2pt]
+  \item \textbf{\code{f64} ($M = 53$, $N = 2048, 4096$):} $c_{\mathrm{fft}}(\text{\code{f64}}) = 2.60\text{--}2.66$ (we use $2.65$).
+  \item \textbf{Exact-twiddle \code{f64x2} ($M = 106$, $N = 1024$):} $c_{\mathrm{fft}}(\text{\code{f64x2}}) = 0.622\text{--}0.638$ for sloppy \code{dd2\U add} (we use $0.63$) and $0.53\text{--}0.584$ for accurate \code{dd2\U add\U acc}.
+\end{itemize}
+
+\begin{proposition}[GLWE Phase Secret-Key Amplification of FFT Rounding Noise]
+\label{prop:phase-amp}
+Consider an External Product $\mathrm{GLWE}' = (a'_1, \dots, a'_k, b') = \mathbf{g}^{-1}(\mathrm{GLWE}) \cdot \mathrm{GGSW}$ over $R_{t,N}$ under a uniform binary GLWE secret $s = (s_1, \dots, s_k) \in \{0,1\}^{kN}$. Suppose each of the $(k+1)$ output polynomials accumulates $(k+1)\ell$ independent FFT rounding errors with per-coefficient variance $V_{\mathrm{FFT,1mul}}$ (zero mean, uncorrelated across coefficients and components). Then the FFT-induced error on the decrypted phase $\varphi' = b' - \sum_{r=1}^k s_r a'_r \pmod{X^N+1}$ has per-coefficient variance
+\begin{equation}
+\label{eq:phase-amp}
+  V_{\mathrm{FFT,phase}} \;=\; \left(1 + \frac{kN}{2}\right)(k+1)\ell \cdot V_{\mathrm{FFT,1mul}}.
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+Write the total FFT error on $b'$ as $\eps_b$ and on $a'_r$ as $\eps_{a,r}$, each with independent zero-mean entries of variance $\sigma_e^2 := (k+1)\ell V_{\mathrm{FFT,1mul}}$. The phase FFT error is $\eps_\varphi = \eps_b - \sum_{r=1}^k s_r \eps_{a,r} \pmod{X^N+1}$. For any index $j \in \{0, \dots, N-1\}$, the $j$-th entry of $s_r \eps_{a,r}$ equals $\sum_{u=0}^{N-1} \pm s_{r,u}\, (\eps_{a,r})_{(j-u)\bmod N}$. Because $s_{r,u} \in \{0,1\}$ obeys $\EE[s_{r,u}^2] = 1/2$ and entries of $\eps_b, \eps_{a,1}, \dots, \eps_{a,k}$ are pairwise uncorrelated with variance $\sigma_e^2$,
+\[
+  \Var\bigl((\eps_\varphi)_j\bigr) \;=\; \sigma_e^2 + \sum_{r=1}^k \sum_{u=0}^{N-1} \EE[s_{r,u}^2]\,\sigma_e^2 \;=\; \left(1 + \frac{kN}{2}\right)\sigma_e^2. \qedhere
+\]
+\end{proof}
+
+Direct C simulation of full GLWE $\times$ GGSW External Products and phase decryption confirms Proposition~\ref{prop:phase-amp} empirically: at $N = 2048, k = 1, B_g = 2^{23}$ (\code{f64}), $\Var(\text{phase})/\Var(\eps_a) = 713\times\text{--}846.1\times$ ($+4.86$ bits std.\ dev.; theory $1025$, with mild sub-unit correlation from shared gadget rows); at $N = 1024, k = 1, B_g = 2^{43}$ (\code{f64x2}), $\Var(\text{phase})/\Var(\eps_a) = 422.6\times$ ($+4.36$ bits; theory $513$).
+
+Combining Proposition~\ref{prop:phase-amp} with CGGI19 Theorem~4.13~\cite{CGGI2020} over $n_{\mathrm{LWE}}$ blind-rotation steps yields the total PBS output noise variance (\code{tfhe\U pbs\U noise\U analysis.py}):
+\begin{equation}
+\label{eq:vpbs}
+  V_{\mathrm{PBS}} \;=\; n_{\mathrm{LWE}} \left[
+    (k+1)\ell N \frac{B_g^2 + 2}{12}\sigma_{\mathrm{BSK}}^2
+    \;+\; \frac{1 + kN/2}{12 B_g^{2\ell}}
+    \;+\; \left(1 + \frac{kN}{2}\right)(k+1)\ell \cdot V_{\mathrm{FFT,1mul}}
+  \right].
+\end{equation}
+For $p$-bit message precision (decoding half-interval $\tau = 2^{-(p+1)}$) and failure probability $p_{\mathrm{fail}} \le 2^{-64}$, we require $\sigma_{\mathrm{PBS}} = \sqrt{V_{\mathrm{PBS}}} \le \tau / z_{64}$ with $z_{64} = 9.26$ ($\erfc(9.26/\sqrt{2}) = 2^{-65.41} < 2^{-64}$). (In Section~\ref{subsec:dyadcert}, we further certify $p_{\mathrm{fail}} < 2^{-128}$ in Lean~4.36.0.)
+
+\subsection{Lattice Security Verification and Level-Reduction Analysis}
+\label{subsec:security-levels}
+
+Every parameter set was audited using standard Albrecht \code{lattice-estimator}~\cite{APS2015} Primal uSVP (Bai--Galbraith / ADPS16 rescaled Kannan embedding~\cite{BaiGalbraith2014,ADPS2016}) and Dual distinguishing attacks for binary secrets ($\sigma_s = 0.5$), calibrated against published NIST reference points (Kyber-512 $\beta = 406$, exact match; Kyber-768 $\beta = 624$ vs.\ published $623$).
+
+\begin{remark}[Transparent Parameter Retirement]
+An early pre-audit draft included a parameter row $(N = 4096, k = 1, \sigma_{\mathrm{BSK}} = 2^{-105})$ for TFHE-128 Encrypted AI. Our security audit proved that row yields only $\beta = 335$ ($97.8$ bits Core-SVP / $114.2$ bits BDGL16~\cite{BDGL2016}), falling below 128-bit security. We retired it completely and replaced it with $\log_2 \sigma_{\mathrm{BSK}} = -98.0$ ($\beta \ge 369$, matching \code{TFHE-rs}'s $\approx 128$-bit MATZOV target) while focusing all headline TFHE-128 and TFHE-64 speedups on $(N = 4096, k = 1, \sigma_{\mathrm{BSK}} = 2^{-62})$ and $(N = 4096, k = 2, \sigma_{\mathrm{BSK}} = 2^{-126})$, which achieve $\beta = 681$ ($198.9$-bit classical / $180.5$-bit quantum Core-SVP, $215.3$-bit BDGL16) and $\beta = 683$ ($199.4$-bit classical / $181.0$-bit quantum Core-SVP, $215.8$-bit BDGL16) with integer noise $\sigma_{\mathrm{int}} = 4.0$ (immune to Arora--Ge and BKW).
+\end{remark}
+
+Table~\ref{tab:security-levels} scans $\ell \in \{1, \dots, 12\}$ and $\log_2 B_g$ to find the minimum feasible $\ell$ for $p_{\mathrm{fail}} \le 2^{-64}$. Observe three crisp regimes:
+\begin{enumerate}[leftmargin=*,nosep,topsep=2pt]
+  \item \textbf{Zero-Reduction Controls:} Standard TFHE-64 (\code{2\U 2}/\code{4\U 4}, $p = 5\dots 9$, where our model reproduces \code{TFHE-rs}'s exact production $B_g = 2^{23}$ at $\ell = 1$) and TFHE-128 ($p = 32, \sigma = 2^{-98}$) need only $\ell = 1$ even with approximate FFTs. Exact FFT offers no level cut here.
+  \item \textbf{High-Precision TFHE-128 ($p = 48, 64$, $k = 2, \beta = 683$):} Even with exact 106-bit twiddles ($c_{\mathrm{fft}} = 0.63$), \code{f64x2} suffers $48.6\%$ ($p = 48$) to $88.3\%$ ($p = 64$) FFT noise share, forcing $\ell = 2$ ($p = 48$) and $\ell = 4$ ($p = 64$). Setting $V_{\mathrm{FFT}} = 0$ cuts \textbf{$\ell\colon 2 \to 1$} ($p = 48, B_g = 2^{63}, \sigma_{\mathrm{PBS}} = 2^{-52.9}$) and \textbf{$\ell\colon 4 \to 2$} ($p = 64, B_g = 2^{42}, \sigma_{\mathrm{PBS}} = 2^{-73.5}$).
+  \item \textbf{High-Precision TFHE-64 ($p = 16, 26$, $k = 1, \beta = 681$):} At $p = 16$, exactness cuts $\ell\colon 2 \to 1$. At $p = 26$, the $(1 + kN/2)$ phase factor causes \code{f64} to explode to $\ell = 8$ ($B_g = 2^5$, $72.6\%$ FFT noise) versus Exact 4-Limb's $\ell = 2$ ($B_g = 2^{20}$, $\sigma_{\mathrm{PBS}} = 2^{-31.2}$), a \textbf{$4.0\times$ level reduction}.
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\caption{Lattice-security-verified CGGI19 PBS level-reduction analysis ($p_{\mathrm{fail}} \le 2^{-64}$, $c_{\mathrm{fft}}(\text{\code{f64}}) = 2.65$, $c_{\mathrm{fft}}(\text{\code{f64x2}}) = 0.63$, GLWE phase multiplier $1 + kN/2$, \code{tfhe\U pbs\U noise\U analysis.py}).}
+\label{tab:security-levels}
+\resizebox{\textwidth}{!}{%
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lllllc@{}}
+\toprule
+\textbf{TFHE Regime} & \textbf{$(N, k, n_{\mathrm{LWE}}, \log_2 \sigma, p)$} & \textbf{Primal uSVP Security} & \textbf{Approx.\ Float FFT} & \textbf{Exact ($V_{\mathrm{FFT}}=0$)} & \textbf{Cut} \\
+\midrule
+TFHE-64 Std (\texttt{2\_2}/\texttt{4\_4}) & $(2048, 1, 742, -48.3, 5..9)$ & $\beta=369$ (\texttt{TFHE-rs} $\sim$128b) & \texttt{f64}: $\ell=1, B_g=2^{23}$ ($34.3\%$) & $\ell=1, B_g=2^{24}$ ($2^{-15.1}$) & None \\
+TFHE-64 High ($p=16$) & $(4096, 1, 800, -62.0, 16)$ & \textbf{$\beta=681$ ($198.9$b Core-SVP)} & \texttt{f64}: $\ell=2, B_g=2^{15}$ ($39.8\%$) & \textbf{$\ell=1, B_g=2^{31}$} ($2^{-21.3}$) & \textbf{$2 \to 1$} \\
+\textbf{TFHE-64 Deep ($p=26$)} & $(4096, 1, 800, -62.0, 26)$ & \textbf{$\beta=681$ ($198.9$b Core-SVP)} & \texttt{f64}: \textbf{$\ell=8, B_g=2^5$} ($72.6\%$) & \textbf{$\ell=2, B_g=2^{20}$} ($2^{-31.2}$) & \textbf{$8 \to 2$} \\
+TFHE-128 AI ($p=32$) & $(4096, 1, 800, -98.0, 32)$ & $\beta \ge 369$ (\texttt{TFHE-rs} $\sim$128b) & \texttt{f64x2}: $\ell=1, B_g=2^{48}$ ($0.4\%$) & $\ell=1, B_g=2^{49}$ ($2^{-39.3}$) & None \\
+\textbf{TFHE-128 Deep ($p=48$)} & $(4096, 2, 900, -126.0, 48)$ & \textbf{$\beta=683$ ($199.4$b Core-SVP)} & \texttt{f64x2}: $\ell=2, B_g=2^{33}$ ($48.6\%$) & \textbf{$\ell=1, B_g=2^{63}$} ($2^{-52.9}$) & \textbf{$2 \to 1$} \\
+\textbf{TFHE-128 Deep ($p=64$)} & $(4096, 2, 900, -126.0, 64)$ & \textbf{$\beta=683$ ($199.4$b Core-SVP)} & \texttt{f64x2}: $\ell=4, B_g=2^{20}$ ($88.3\%$) & \textbf{$\ell=2, B_g=2^{42}$} ($2^{-73.5}$) & \textbf{$4 \to 2$} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Honest Distinct-BSK DRAM-Streaming External Product Shootout}
+\label{subsec:ep-benchmarks}
+
+To measure realistic PBS execution rather than synthetic L1 cache hits, \code{bench\U tfhe\U ep.c} Part~3 executes \emph{all} $(k+1)^2 \ell$ distinct pre-transformed BSK multiplies per External Product together with full \code{u128}/\code{u64} NEON output reconstruction, and streams sequentially through pools of $2{,}048$ distinct BSK polynomials: $128$~MB for \code{f64x2}, $512$~MB for Exact 8-Limb and 4p Harvey NTT, $64$~MB for \code{f64}, and $256$~MB for Exact 4-Limb and 2p Harvey NTT. Every pool exceeds $4\times$ the $16$~MB L2 cache, forcing genuine DRAM traffic matching $n_{\mathrm{LWE}} = 800\dots 900$ PBS loops.
+
+Table~\ref{tab:ablation} first documents our hostile-audit ablation on $k=1, \ell=1$, illustrating why realistic reconstruction, distinct keys, DRAM streaming, and full baseline vectorization are mandatory: omitting NEON \code{llround} reconstruction ($+17.23\us$), L1 spills ($+3.78\us$), and DRAM streaming ($+9.76\us$) hid $+30.77\us$ from Exact 8-Limb, while vectorizing \code{f64x2}'s untwist and $t=1$ stage shaved $30\text{--}48\us$ off \code{f64x2}, flipping the equal-$\ell$ winner from Exact 8-Limb to \code{f64x2}.
+
+\begin{table}[t]
+\centering
+\caption{Hostile-audit ablation of External Product benchmarking distortions on Apple~M5~Pro ($\ZZ_{2^{128}}$, $N=4096$, $k=1$, $\ell=1$).}
+\label{tab:ablation}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Measurement Variant ($k=1, \ell=1, N=4096$)} & \textbf{Latency} & \textbf{Effect} \\
+\midrule
+Exact 8-Limb (1 reused BSK, omitted \texttt{llround} recon) & $217.56\us$ & Incomplete baseline \\
+Exact 8-Limb (1 reused BSK, WITH NEON \texttt{llround} recon) & $234.79\us$ & $+17.23\us$ omitted recon \\
+Exact 8-Limb (4 distinct BSKs, Warm L2, WITH recon) & $238.57\us$ & $+3.78\us$ L1 spill \\
+Exact 8-Limb (streaming $512$~MB DRAM BSK, WITH recon) & \textbf{$248.33\us$} & $+9.76\us$ DRAM ($+30.77\us$ tot.) \\
+Fair NEON \texttt{f64x2} (4 distinct BSKs, L2 / $128$~MB DRAM) & \textbf{$206.76 / 212.55\us$} & $-30$ to $-48\us$ vs.\ scalar \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Tables~\ref{tab:ep-tfhe128} and~\ref{tab:ep-tfhe64} present the complete Warm-L2 and Cold-DRAM External Product matrices for TFHE-128 ($k=1, 2$) and TFHE-64 ($k=1$). For TFHE-128, Table~\ref{tab:ep-tfhe128} lists both our clean uncontended P-core run (\code{bench\U tfhe\U ep.c}) and the independent hostile-audit P-core run (\code{bench\U honest\U ep\U clean.c}, which also measured a Crandall-reduced 4p NTT without Shoup factors: $678.7\us$ at $k=2,\ell=1$ and $1080.0\us$ at $k=2,\ell=2$, halving NTT RAM at $1.53\times\text{--}1.60\times$ slower DRAM latency than Exact 8-Limb).
+
+\begin{table}[t]
+\centering
+\caption{Complete TFHE-128 distinct-BSK External Product latency ($\mu\mathrm{s}/\text{EP}$, $N=4096$, P-core QoS) on Apple~M5~Pro. Format: Warm L2 / \textbf{Cold DRAM} (clean P-core run; brackets show independent hostile-audit DRAM run). Bytes per EP list the streamed Fourier BSK footprint.}
+\label{tab:ep-tfhe128}
+\resizebox{\textwidth}{!}{%
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{TFHE-128 Config} & \textbf{Polys} & \textbf{Fair NEON \texttt{f64x2}} & \textbf{Complete Exact 8L} & \textbf{Complete 4p NTT Shoup} \\
+\midrule
+$k=1,\ell=1$ ($B_g=2^{63}/2^{51}$) & $4$  & $209.3$ / \textbf{$210.8$} [$212.6$] ($0.25$~MB) & $237.0$ / \textbf{$244.4$} [$249.6$] ($1.00$~MB) & $343.7$ / \textbf{$350.7$} [$356.5$] ($1.00$~MB) \\
+$k=1,\ell=2$ ($B_g=2^{42}/2^{35}$) & $8$  & $313.2$ / \textbf{$316.1$} [$321.6$] ($0.50$~MB) & $322.7$ / \textbf{$336.4$} [$337.2$] ($2.00$~MB) & $501.1$ / \textbf{$515.0$} [$533.8$] ($2.00$~MB) \\
+$k=1,\ell=4$ ($B_g=2^{21}$)        & $16$ & $520.4$ / \textbf{$527.0$} [$526.1$] ($1.00$~MB) & $412.0$ / \textbf{$433.3$} [$438.0$] ($4.00$~MB) & $871.9$ / \textbf{$894.9$} [$891.8$] ($4.00$~MB) \\
+\midrule
+\textbf{$k=2,\ell=1$ ($p=48$ Ex)}  & $9$  & $329.9$ / \textbf{$334.1$} [$330.0$] ($0.56$~MB) & $428.6$ / \textbf{$447.6$} [$443.9$] ($2.25$~MB) & $564.5$ / \textbf{$578.5$} [$646.7$] ($2.25$~MB) \\
+\textbf{$k=2,\ell=2$ ($p=48$ dd/$64$ Ex)} & $18$ & $506.3$ / \textbf{$513.2$} [$589.4$] ($1.12$~MB) & $604.6$ / \textbf{$631.0$} [$676.0$] ($4.50$~MB) & $846.9$ / \textbf{$870.1$} [$865.1$] ($4.50$~MB) \\
+\textbf{$k=2,\ell=4$ ($p=64$ dd)}  & $36$ & $856.8$ / \textbf{$870.4$} [$867.1$] ($2.25$~MB) & $807.2$ / \textbf{$841.1$} [$840.3$] ($9.00$~MB) & $1510.4$ / \textbf{$1533.7$} [$1522.2$] ($9.00$~MB) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Complete TFHE-64 distinct-BSK External Product latency ($\mu\mathrm{s}/\text{EP}$, $k=1, N=4096$, P-core QoS) on Apple~M5~Pro: Warm L2 / \textbf{Cold DRAM} ($64$~MB \code{f64}, $256$~MB Exact 4L and 2p NTT pools).}
+\label{tab:ep-tfhe64}
+\resizebox{\textwidth}{!}{%
+\scriptsize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{TFHE-64 Config ($k=1$)} & \textbf{Polys/EP} & \textbf{Fair NEON \texttt{f64}} & \textbf{Complete Exact 4L} & \textbf{Complete 2p NTT Shoup} \\
+\midrule
+$\ell=1$ ($p=16$ Ex/NTT) & $4$  & $25.6$ / \textbf{$26.4\us$} ($0.125$~MB) & $93.6$ / \textbf{$96.6\us$} ($0.50$~MB) & $156.2$ / \textbf{$159.2\us$} ($0.50$~MB) \\
+$\ell=2$ ($p=16$ \texttt{f64} / $p=26$ Ex) & $8$  & $40.8$ / \textbf{$42.2\us$} ($0.25$~MB) & $139.7$ / \textbf{$147.5\us$} ($1.00$~MB) & $253.7$ / \textbf{$253.3\us$} ($1.00$~MB) \\
+$\ell=4$ (\texttt{f64}) & $16$ & $71.0$ / \textbf{$73.9\us$} ($0.50$~MB) & n/a & n/a \\
+\textbf{$\ell=8$ ($p=26$ \texttt{f64})} & $32$ & $131.1$ / \textbf{$136.9\us$} ($1.00$~MB) & n/a & n/a \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Explicit Latency vs.\ BSK Memory and Bandwidth Accounting}
+\label{subsec:memory-accounting}
+
+At $N = 4096$ ($M = 2048$), the exact per-polynomial pre-transformed Fourier footprints are:
+\begin{itemize}[leftmargin=*,nosep,topsep=2pt]
+  \item \code{f64} (1-limb): $2048 \times 2 \times 8\text{~B} = 32$~KB/poly; \quad Exact 4-Limb: $4 \times 32 = 128$~KB/poly ($4.0\times$ larger).
+  \item \code{f64x2} (double-double): $2048 \times 4 \times 8\text{~B} = 64$~KB/poly; \quad Exact 8-Limb: $8 \times 32 = 256$~KB/poly ($4.0\times$ larger).
+  \item 4-Prime Harvey NTT: $256$~KB/poly with Shoup factors ($128$~KB/poly with Crandall reduction).
+\end{itemize}
+Meanwhile, raw serialized BSK polynomials in $R_{128,4096}$ occupy $4096 \times 16\text{~B} = 64$~KB/poly regardless of backend. Consequently, when eliminating FFT noise cuts $\ell$ in half at $k = 2, n_{\mathrm{LWE}} = 900$ ($9\ell$ polys/EP, $8100\ell$ polys total):
+\begin{itemize}[leftmargin=*,nosep,topsep=2pt]
+  \item \textbf{Raw serialized BSK (disk / network)} becomes \textbf{$2.0\times$ smaller} ($0.51$ vs.\ $1.01$~GB at $p = 48$; $1.01$ vs.\ $2.03$~GB at $p = 64$).
+  \item \textbf{Pre-transformed Fourier BSK in RAM} becomes \textbf{$2.0\times$ larger} ($2.03$ vs.\ $1.01$~GB at $p = 48$; $4.05$ vs.\ $2.03$~GB at $p = 64$), and $1.0\times$ equal against 4-prime Harvey--Shoup NTT.
+  \item On \textbf{TFHE-64 $p = 26$} ($\ell\colon 8 \to 2$), the $4.0\times$ level cut exactly cancels Exact 4-Limb's $4.0\times$ limb expansion, giving \textbf{$1.0\times$ equal Fourier BSK RAM} ($1.00$~MB/EP) and \textbf{$4.0\times$ smaller serialized BSK}, while achieving $0.93\times$ DRAM parity ($147.5\us$ vs.\ $136.9\us$) and unlocking $\sigma_{\mathrm{PBS}} < 2^{-33}$ precision unreachable by \code{f64}.
+\end{itemize}
+
+\paragraph{Equal-$\ell$ Scaling and DDR5 Bandwidth Caveat.}
+Scaling $k\colon 1 \to 2$ increases forward/inverse transforms by $1.5\times$ while scaling pointwise multiplies and BSK reads by $2.25\times$. Because \code{f64x2} performs $1$ complex double-double multiply per BSK polynomial whereas Exact 8-Limb performs $21$ ($d_g = 3$) to $26$ ($d_g = 4$) complex \code{double} limb multiplies, \code{f64x2} beats Exact 8-Limb at equal $\ell$ ($0.86\times$ at $k=1,\ell=1$; $0.75\times$ at $k=2,\ell=1$). Only the $2\times$ level reduction reverses the outcome in favor of Exact 8-Limb ($1.15\times\text{--}1.33\times$ at $p=48$; $1.28\times\text{--}1.38\times$ at $p=64$). Moreover, Apple~M5~Pro's $\sim 273$~GB/s unified memory limits the extra $1.13\text{--}2.25$~MB/EP DRAM stream penalty to $\sim 10\text{--}27\us$/EP; on single-core DDR5 servers ($30\text{--}60$~GB/s), streaming the $2.0\times$ larger Fourier BSK adds $+40\text{--}150\us$/EP and can narrow or offset the speedup. Table~\ref{tab:ep-summary} consolidates all end-to-end DRAM comparisons.
+
+\begin{table}[t]
+\centering
+\caption{End-to-end DRAM-streaming External Product speedup and memory accounting at $N = 4096$ (secure $k = 2$ for TFHE-128, $n_{\mathrm{LWE}} = 900$; $k = 1$ for TFHE-64).}
+\label{tab:ep-summary}
+\resizebox{\textwidth}{!}{%
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Comparison (Apple~M5~Pro DRAM-Stream)} & \textbf{Speedup (Clean / Audit)} & \textbf{Serialized BSK} & \textbf{Fourier BSK RAM} \\
+\midrule
+Single $128\times 32$ Cached-$B$ ($N=4096$) & \textbf{$1.32\times$} / $1.32\times$ ($74.9$ vs.\ $98.9\us$) & $1.0\times$ equal & $4.0\times$ ($256$ vs.\ $64$~KB/poly) \\
+Equal-$\ell$ EP ($k=1,\ell=1$ / $k=2,\ell=1$) & $0.86\times$ / $0.75\times$ (\texttt{f64x2} wins) & $1.0\times$ equal & $4.0\times$ larger \\
+\textbf{TFHE-128 $p=48$ ($k=2,\; \ell\colon 2 \to 1$)} & \textbf{$1.15\times$} ($447.6/513.2$) / \textbf{$1.33\times$} ($443.9/589.4$) & \textbf{$2.0\times$ smaller} & \textbf{$2.0\times$ larger} ($2.03/1.01$~GB) \\
+\textbf{TFHE-128 $p=64$ ($k=2,\; \ell\colon 4 \to 2$)} & \textbf{$1.38\times$} ($631.0/870.4$) / \textbf{$1.28\times$} ($676.0/867.1$) & \textbf{$2.0\times$ smaller} & \textbf{$2.0\times$ larger} ($4.05/2.03$~GB) \\
+Exact 8L vs.\ 4p Harvey NTT ($k=2,\; \ell=1/2$) & \textbf{$1.29\times / 1.38\times$} (Audit: \textbf{$1.46\times / 1.28\times$}) & $1.0\times$ equal & $1.0\times$ equal ($256$~KB Shoup) \\
+TFHE-64 $p=16$ ($k=1,\; \ell\colon 2 \to 1$) & $0.44\times$ ($96.6$ vs.\ $42.2\us$, \texttt{f64} wins) & $2.0\times$ smaller & $2.0\times$ ($0.50/0.25$~MB/EP) \\
+\textbf{TFHE-64 $p=26$ ($k=1,\; \ell\colon 8 \to 2$)} & \textbf{$0.93\times$} ($147.5/136.9$) / $0.92\times$ & \textbf{$4.0\times$ smaller} & \textbf{$1.0\times$ equal} ($1.00$~MB/EP) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+% ============================================================================
+\section{Adversarial Exactness Boundary and Lean~4.36.0 Formal Verification}
+\label{sec:exactness-lean}
+% ============================================================================
+
+When an exact floating-point split-limb FFT is deployed inside a security-critical FHE engine (especially one advertising $V_{\mathrm{FFT}} = 0$), random testing is wholly inadequate: random inputs cancel like $\sqrt{N}$, whereas adversarial or structured plaintexts can concentrate energy into a single negacyclic frequency bin.
+
+\subsection{Exhaustive \texorpdfstring{$2{,}048$}{2,048}-Bin Coherent Spectral Stress Testing and the \texorpdfstring{$L = 64$}{L = 64} Counterexample}
+\label{subsec:adversarial-L}
+
+Let $L$ denote the number of limb-pair complex products summed into a single output limb accumulator in the frequency domain before the inverse FFT. In our TFHE-128 External Products, the top limb $s = 7$ accumulates:
+\begin{itemize}[leftmargin=*,nosep,topsep=2pt]
+  \item $L = 4$ for single $\ZZ_{2^{64}}$ ($64\times 64$);
+  \item $L = 8$ for single $\ZZ_{2^{128}}$ ($128\times 128$) and EP ($k=1, \ell=1, B_g=2^{63}, d_g=4$);
+  \item $L = 12$ for EP ($k=1, \ell=2, B_g=2^{42}, d_g=3$) and EP ($k=2, \ell=1, B_g=2^{63}, d_g=4$);
+  \item $L = 18$ for EP ($k=2, \ell=2, B_g=2^{42}, d_g=3$);
+  \item $L = 24$ for EP ($k=2, \ell=4, B_g=2^{21}, d_g=2$).
+\end{itemize}
+
+To stress the worst possible spectral concentration at $N = 4096$ ($M = 2048$, 11 FFT stages), \code{bench\U tfhe\U ep.c} Part~2 sweeps \emph{all} $2{,}048$ coherent odd-frequency square waves
+\[
+  a_n^{(k,\phi)} \;=\; \begin{cases} -32768 & \text{if } \cos\!\bigl(\frac{n \pi (2k+1)}{N} + \phi\bigr) \ge 0, \\ +32767 & \text{otherwise}, \end{cases} \qquad k \in \{0, \dots, 2047\},\; \phi \in \{0, \pi/4\},
+\]
+whose fundamental Fourier amplitude exceeds a pure sinusoid by $4/\pi = 1.273\times$, executes the actual FMA \code{fft\U double\U pw\U mulacc} accumulation over $L$ coherent products, applies the inverse FFT, and compares the raw pre-rounding float output against exact \code{int64\U t} schoolbook convolution.
+
+Table~\ref{tab:adversarial-L} reveals two decisive findings:
+\begin{enumerate}[leftmargin=*,nosep,topsep=2pt]
+  \item \textbf{Empirical Exactness Confirmed for Every TFHE Regime ($L \le 32$):} Across all $2{,}048$ coherent bins, $L \in \{4, 8, 12, 18, 32\}$ produce \textbf{0 bit errors}, maintaining a $3.8\times$ safety margin below $0.5$ at $L = 18$ ($\max |\mathrm{res}| = 0.132812$) and $1.6\times$ even at $L = 32$ ($\max |\mathrm{res}| = 0.312500$). End-to-end verification of the complete $k = 2, \ell = 1, B_g = 2^{63}$ External Product likewise produces \textbf{0 bit errors} against exact $\ZZ_{2^{128}}$ schoolbook multiplication for both Exact 8-Limb and 4-Prime Harvey NTT.
+  \item \textbf{Exact IEEE-754 ULP Mechanism of the $L = 64$ Counterexample:} A naive folklore argument asserts that exactness follows whenever the exact integer output satisfies $L \cdot N \cdot 2^{30} \ll 2^{53}$. Table~\ref{tab:adversarial-L} refutes this decisively. Under the unnormalized half-size forward FFT~\eqref{eq:half-size-fold}, a coherent square wave concentrates fundamental spectral amplitude
+  \begin{equation}
+  \label{eq:spectral-growth}
+    |\widehat{Z}_k| \;\approx\; \frac{2}{\pi} N \cdot 2^{15} \;\approx\; 2^{26.35} \quad \Longrightarrow \quad L |\widehat{Z}_k|^2 \;\approx\; L \cdot 2^{52.70}.
+  \end{equation}
+  Intermediate spectral accumulators therefore exceed $2^{53}$ already at $L = 4$ ($2^{54.70}$), $L = 8$ ($2^{55.70}$), and $L = 18$ ($2^{56.87}$). At \textbf{$L = 64$}, the exact integer output is at most $2^{48.00}$ (still leaving \textbf{5 full integer guard bits}, $32\times$ headroom below $2^{53}$), yet the frequency-domain accumulator reaches $2^{58.70} \in [2^{58}, 2^{59})$, where a single IEEE-754 \code{binary64} unit in the last place is $\ulp(2^{58.70}) = 2^{58 - 52} = 64$. Coherent rounding drift across the late FMA accumulations reaches $17$ ULPs ($17 \times 64 = 1088$), which after the inverse FFT's $1/M = 1/2048$ scaling produces an exact residual of $1088 / 2048 = 17/32 = 0.531250 > 0.5$, causing \code{llround()} to \textbf{FAIL} with \textbf{$41 / 4096$ rounding errors} ($5/4096$ in the independent audit's $\pm 32768$ sweep; escalating to $3{,}022/4096$ errors at $L = 96$). Similarly, the observed worst residuals at $L = 32$ ($0.312500 = 20 \cdot 32 / 2048$) and $L = 18$ ($0.1328125 = 17 \cdot 16 / 2048$) match exact multiples of $\ulp(L \cdot 2^{52.70}) / M$.
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\caption{Exhaustive $2{,}048$-bin coherent odd-frequency square-wave stress test ($N = 4096$, actual FMA \code{fft\U double\U pw\U mulacc} accumulation, \code{bench\U tfhe\U ep.c} Part~2).}
+\label{tab:adversarial-L}
+\resizebox{\textwidth}{!}{%
+\scriptsize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Accumulated Products $L$} & \textbf{Max Exact $|c|$} & \textbf{Max Interm.\ $|\mathrm{Acc}|$} & \textbf{Worst-Bin $\max |\mathrm{res}|$} & \textbf{\texttt{llround} Errors} & \textbf{Status} \\
+\midrule
+$L = 4$ ($\ZZ_{2^{64}}$ $64\times 64$) & $2^{44.00}$ & $2^{54.70}$ & $0.027344$ ($k=414$) & \textbf{$0 / 4096$} & \textbf{PASS} \\
+$L = 8$ ($\ZZ_{2^{128}}$ / $k=1,\ell=1$) & $2^{45.00}$ & $2^{55.70} > 2^{53}$ & $0.057007$ ($k=1854$) & \textbf{$0 / 4096$} & \textbf{PASS} \\
+$L = 12$ ($k=1,\ell=2$ / $k=2,\ell=1$) & $2^{45.58}$ & $2^{56.28} > 2^{53}$ & $0.082031$ ($k=1854$) & \textbf{$0 / 4096$} & \textbf{PASS} \\
+$L = 18$ ($k=2,\ell=2, B_g=2^{42}$) & $2^{46.17}$ & $2^{56.87} > 2^{53}$ & $0.132812$ ($k=376$) & \textbf{$0 / 4096$} & \textbf{PASS} \\
+$L = 32$ (stress test) & $2^{47.00}$ & $2^{57.70} > 2^{53}$ & $0.312500$ ($k=675$) & \textbf{$0 / 4096$} & \textbf{PASS} \\
+\textbf{$L = 64$ (COUNTEREXAMPLE)} & $2^{48.00}$ (5 guard bits) & $2^{58.70} > 2^{53}$ & \textbf{$0.531250 > 0.5$} ($k=6$) & \textbf{$41 / 4096$} & \textbf{FAIL} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Standalone Lean~4.36.0 Verification of 3-Adic Ring Algebra}
+\label{subsec:lean-3adic}
+
+Our standalone, zero-dependency Lean~4.36.0 file \code{PM1\U 3AdicRing.lean} ($412$ lines) compiles cleanly under \code{lean PM1\U 3AdicRing.lean} with exit code~$0$, zero warnings, zero \code{sorry}, zero \code{axiom}, and zero \code{native\U decide}. It formally verifies \textbf{12 audited headline theorems} (supported by $14$ algebraic helper lemmas), each checked explicitly with \code{\#print axioms} and cataloged in Table~\ref{tab:lean-inventory}.
+
+\begin{remark}[Honest Formalization Scope Boundary]
+\label{rem:lean-scope}
+While Sections~1--6 of \code{PM1\U 3AdicRing.lean} provide 100\% machine-checked algebraic certainty for the Wave-8 3-adic ring multiplier over $\ZZ_{2^t}$ ($V_{\mathrm{FFT}} = 0$ by pure integer arithmetic), Section~7 (\code{split\U limb16\U guard\U bound}) proves \emph{only} the exact integer output-magnitude bound $L \cdot N \cdot 32768^2 \le 2^{45}$ (with $2^{45}\cdot 256 = 2^{53}$) for $N \le 4096, L \le 8$. It does \textbf{not} formalize IEEE-754 \code{binary64} rounding, trigonometric twiddle errors, or intermediate spectral growth. As our $L = 64$ counterexample proves, integer guard bits alone cannot imply IEEE-754 exactness. Systems requiring a zero-floating-point-trust-base kernel proof of $V_{\mathrm{FFT}} = 0$ must therefore pair with an integer-only exact backend (60-bit Harvey CRT-NTT or Wave-8 3-adic) or formalize an explicit Higham / Gentleman--Sande normwise IEEE-754 error bound~\cite{Higham2002} covering $L \le 18$.
+\end{remark}
+
+\subsection{Pure-Kernel \texorpdfstring{$< 2^{-128}$}{< 2\^{}(-128)} TFHE-128 Noise Certificates (\texorpdfstring{\code{DyadCert}}{DyadCert})}
+\label{subsec:dyadcert}
+
+Complementing the algebraic ring proofs, our companion Lean~4.36.0 library \code{DyadCert}~\cite{DyadCert2026} (module \code{DyadCert/TFHENoise.lean}, $164$ lines, zero \code{sorry}, \code{axiom}, or \code{native\U decide}) uses pure-kernel 144-bit dyadic-interval exponentiation (\code{DInt.exp}) to verify \textbf{8 theorems} (7 core noise/contrast theorems plus 1 non-degenerate witness, supported by 1 kernel decision lemma) certifying sub-Gaussian bootstrapping failure probability strictly below $2^{-128}$ for our exact 199.4-bit Core-SVP TFHE-128 regimes:
+
+\begin{theorem}[Machine-Checked $< 2^{-128}$ TFHE-128 Certificates and \code{f64x2} Contrast]
+\label{thm:dyadcert-tfhe}
+Within Lean~4.36.0's standard kernel axioms (\code{propext}, \code{Classical.choice}, \code{Quot.sound}), letting \code{tfhePBSVar} and \code{tfheFFTPhaseVar} denote~\eqref{eq:vfft-1mul}--\eqref{eq:vpbs} and writing $\mathrm{TFHENoiseSafe}(\tau, v)$ for $0 < v$ and $2 e^{-\tau^2/(2v)} < 2^{-128}$:
+\begin{enumerate}[leftmargin=*,nosep,topsep=2pt]
+  \item \textbf{Core Tail Certifier} (\code{two\U mul\U exp\U neg90\U lt\U two\U pow\U neg128}, \code{subgaussian\U tail\U lt\U two\U pow\U neg128}): Pure-kernel 144-bit dyadic arithmetic certifies $2 e^{-90} < 2^{-128}$, whence $0 < v \land 180 v \le \tau^2 \implies \mathrm{TFHENoiseSafe}(\tau, v)$ (plus concrete witness \code{tfheNoiseSafe\U witness} and $\ZZ_{2^{64}}$ certificate \code{tfhe64\U bootstrapping\U failure\U lt\U two\U pow\U neg128}).
+  \item \textbf{Exact TFHE-128 $p = 48, \ell = 1$ Certificate} (\code{pm1\U tfhe128\U p48\U ell1\U certified}): At $N = 4096, k = 2, n_{\mathrm{LWE}} = 900, \sigma_{\mathrm{BSK}} = 2^{-126}, B_g = 2^{63}, \ell = 1$, zero FFT variance ($v_{\mathrm{FFT}} = 0$) satisfies $\mathrm{TFHENoiseSafe}(2^{-49}, V_{\mathrm{PBS}})$ ($\tau^2 / V_{\mathrm{PBS}} = 218.44 \ge 180$).
+  \item \textbf{Exact TFHE-128 $p = 64, \ell = 2$ Certificate} (\code{pm1\U tfhe128\U p64\U ell2\U certified}): At the same 199.4-bit Core-SVP parameters with $B_g = 2^{42}, \ell = 2, v_{\mathrm{FFT}} = 0$, zero FFT variance satisfies $\mathrm{TFHENoiseSafe}(2^{-65}, V_{\mathrm{PBS}})$ ($\tau^2 / V_{\mathrm{PBS}} = 127{,}821.95 \ge 180$).
+  \item \textbf{Formal Refutation of \code{f64x2} at Reduced $\ell$} (\code{pm1\U f64x2\U fft\U exceeds\U p64\U ell2\U margin}, \code{pm1\U f64x2\U fft\U exceeds\U p48\U ell1\U margin}): Even accurate exact-twiddle \code{f64x2} ($c_{\mathrm{fft}} = 53/100, M = 106$, phase factor $1 + kN/2 = 4097$) satisfies $V_{\mathrm{PBS}} > 10^{10} \cdot (2^{-65})^2$ ($\approx 1.60 \times 10^{10}\times$) at $p = 64, \ell = 2$ and $V_{\mathrm{PBS}} > 10^{12} \cdot (2^{-49})^2$ ($\approx 8.20 \times 10^{12}\times$) at $p = 48, \ell = 1$, formally certifying why \code{f64x2} cannot avoid $\ell\colon 1 \to 2$ and $\ell\colon 2 \to 4$.
+\end{enumerate}
+\end{theorem}
+
+\begin{table}[t]
+\centering
+\caption{Complete inventory of Lean~4.36.0 machine-checked theorems across \code{PM1\U 3AdicRing.lean} (12 audited headline theorems) and \code{DyadCert/TFHENoise.lean} (8 theorems). Zero \code{sorry}, zero \code{axiom}, zero \code{native\U decide}. Axioms: $\emptyset$ = none; PQ = \code{[propext, Quot.sound]}; Std = \code{[propext, Classical.choice, Quot.sound]}.}
+\label{tab:lean-inventory}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}L{5.7cm}L{7.2cm}cc@{}}
+\toprule
+\textbf{Lean~4.36.0 Theorem Identifier} & \textbf{Verified Mathematical Statement} & \textbf{Axioms} & \textbf{Scope} \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Module \texttt{PM1\_3AdicRing.lean} (standalone zero-dependency, 412~LOC):}} \\
+\texttt{PM1.three\U mul\U inv3\U mod\U pow2} & $\forall t \ge 1,\; (3 \cdot \mathrm{inv}_3(t)) \bmod 2^t = 1$ & PQ & Exact ring \\
+\texttt{PM1.inv3\U bv\{13,64,128\}\U exact} (3) & Concrete \texttt{BitVec 13/64/128} inverses matching \texttt{algo\U 3adic.h} & $\emptyset$ & Exact ring \\
+\texttt{EisensteinZ.crt\U roundtrip\U mod\U pow2} & Exact CRT split inverse $(w^2 - w)^{-1} = \mathrm{inv}_3(t)(1+2w)$ \& roundtrip & Std & Exact ring \\
+\texttt{EisensteinZ.radix3\U roundtrip\U mod\U pow2} & Multiplication-free $\mathrm{DFT}_3$ forward/inverse roundtrip mod $2^t$ & PQ & Exact ring \\
+\texttt{EisensteinZ.karatsubaMul\U eq\U mul} & Exact 3-product Karatsuba leaf formula in $\ZZ[w]/(w^2+w+1)$ & PQ & Exact ring \\
+\texttt{EisensteinZ.\{w,w2\}\U sub\U one\U is\U unit\U mod\U pow2} (2) & Wave-8 Lemma~2.1: $(w-1)$ and $(w^2-1)$ are units mod $2^t$ & PQ & Exact ring \\
+\texttt{PM1.limb16\U bounds}, \texttt{limb16\U reconstruct} (2) & $-32768 \le \mathrm{limb}_{16}(u) \le 32767$ and $u = \mathrm{limb}_{16}(u) + 2^{16}\mathrm{next}(u)$ & Std/PQ & Exact $\ZZ$ \\
+\texttt{PM1.split\U limb16\U guard\U bound} & $N \le 4096 \land L \le 8 \implies L N \cdot 32768^2 \le 2^{45} \land 2^{45}\cdot 256 = 2^{53}$ & $\emptyset$ & $\ZZ$ range only \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Module \texttt{DyadCert/TFHENoise.lean} (144-bit pure-kernel dyadic arithmetic, 164~LOC):}} \\
+\texttt{two\U mul\U exp\U neg90\U lt\U two\U pow\U neg128} & $2 e^{-90} < 2^{-128}$ via pure-kernel 144-bit \texttt{DInt.exp} & Std & Real/dyadic \\
+\texttt{subgaussian\U tail\U lt\U two\U pow\U neg128} & $0 < v \land 180 v \le \tau^2 \implies \mathrm{TFHENoiseSafe}(\tau, v)$ (+ witness) & Std & Real/dyadic \\
+\texttt{tfhe64\U bootstrapping\U failure\U lt\U two\U pow\U neg128} & TFHE-64 4-bit ($\tau = 2^{59}, \sigma = 2^{55}$): $p_{\mathrm{fail}} < 2^{-128}$ & Std & Real/dyadic \\
+\texttt{pm1\U tfhe128\U p48\U ell1\U certified} & 199.4b TFHE-128 ($p=48, \ell=1, B_g=2^{63}, v_{\mathrm{FFT}}=0$): $p_{\mathrm{fail}} < 2^{-128}$ & Std & Real/dyadic \\
+\texttt{pm1\U tfhe128\U p64\U ell2\U certified} & 199.4b TFHE-128 ($p=64, \ell=2, B_g=2^{42}, v_{\mathrm{FFT}}=0$): $p_{\mathrm{fail}} < 2^{-128}$ & Std & Real/dyadic \\
+\texttt{pm1\U f64x2\U fft\U exceeds\U p64\U ell2\U margin} & Accurate \texttt{f64x2} ($c=0.53$) exceeds $\tau^2$ by $> 10^{10}\times$ at $p=64,\ell=2$ & Std & Real/dyadic \\
+\texttt{pm1\U f64x2\U fft\U exceeds\U p48\U ell1\U margin} & Accurate \texttt{f64x2} ($c=0.53$) exceeds $\tau^2$ by $> 10^{12}\times$ at $p=48,\ell=1$ & Std & Real/dyadic \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Complete Regime Map, Non-CPU Applications, and Provenance}
+\label{sec:regime}
+% ============================================================================
+
+\subsection{Practitioner's Regime Map: Where Each Paradigm Genuinely Wins}
+\label{subsec:regime-map}
+
+No single negacyclic multiplier dominates every ring, platform, and security regime. Table~\ref{tab:regime-map} distills our six-paradigm evaluation into an actionable decision guide.
+
+\begin{table}[t]
+\centering
+\caption{Complete practitioner's regime map for negacyclic multiplication in $\ZZ_{2^t}[X]/(X^N + 1)$.}
+\label{tab:regime-map}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}L{4.5cm}L{3.5cm}L{7.4cm}@{}}
+\toprule
+\textbf{Target Platform / Workload} & \textbf{Proven Winner} & \textbf{Exact Reason and Trade-Off} \\
+\midrule
+Apple Silicon CPU: High-Precision TFHE-128 ($k=2, N=4096, \sigma=-126, p=48..64$) & \textbf{Exact 8-Limb NEON \texttt{double} FFT} & Wins DRAM-stream EP by $1.15\times\text{--}1.38\times$ vs.\ fair \texttt{f64x2} (via $\ell\colon 2\to 1 / 4\to 2$) and $1.28\times\text{--}1.46\times$ vs.\ 4p Harvey NTT; trades $2.0\times$ larger Fourier BSK RAM for $2.0\times$ smaller serialized BSK and $V_{\mathrm{FFT}}=0$. \\
+\addlinespace[3pt]
+CPU TFHE-128 Equal-$\ell$ ($\sigma \ge 2^{-98}, p \le 32$) or Low-BW/RAM-Constrained DDR5 & \textbf{Fair Fully-NEON \texttt{f64x2} FFT} & Wins equal-$\ell$ EP ($0.75\times\text{--}0.86\times$ for Ex8) and uses $4.0\times$ less Fourier BSK RAM per polynomial ($64$~KB vs.\ $256$~KB). \\
+\addlinespace[3pt]
+CPU TFHE-64 Std (\texttt{2\_2}/\texttt{4\_4}) \& $p=16$ & \textbf{1-Limb \texttt{f64} NEON FFT} & Wins raw EP time ($2.3\times\text{--}4.0\times$ faster); at $p=26$ ($\sigma=-62$), \texttt{f64} explodes to $\ell=8$ ($136.9\us$) where Exact 4L ($\ell=2, 147.5\us$) reaches $0.93\times$ parity at $1.0\times$ equal Fourier RAM and unlocks $\sigma_{\mathrm{PBS}} < 2^{-33}$. \\
+\addlinespace[3pt]
+Zero-Float-Trust Kernel-Certified CPU Exactness (\texttt{DyadCert} strict $V_{\mathrm{FFT}}=0$) & \textbf{60-Bit Harvey + Parallel RNS CRT-NTT} & Pure integer exactness for arbitrary accumulation $L$, $1.0\times$ Fourier RAM vs.\ Ex8 ($0.5\times$ with Crandall), immune to IEEE-754 rounding proofs. \\
+\addlinespace[3pt]
+CPU SABER ($\ZZ_{2^{13}}[X]/(X^{256}+1)$) & 1L \texttt{f64} ($0.73\us$), NEON \texttt{u16} Kara ($1.28\us$) / Nuss ($1.69\us$) & Fits natively in 8-wide 16-bit NEON ($13+3=16$ bits for Nussbaumer), beating 60-bit Harvey NTT ($3.08\us$) by $1.8\times\text{--}4.2\times$. \\
+\addlinespace[3pt]
+$\mathrm{SPDZ}_{2^k}$ / Overdrive2k MPC, zkVMs, Homomorphic Circuits, FP64-less $\ZZ_{2^k}$ ASICs, $t \ge 512$ & \textbf{Wave-8 3-Adic Cyclotomic ($\ZZ_{2^t}[Y]/(Y^{2m}+Y^m+1)$)} & Only subquadratic algorithm operating 100\% natively in $\ZZ_{2^k}$ with $b=0$ extra bits, zero modular reductions, zero truncation/bit-decomposition, zero online transform communication, and $20.0\times\text{--}53.3\times$ fewer Beaver triples than schoolbook. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Why Wave-8 3-Adic Cyclotomic Dominates \texorpdfstring{$\mathrm{SPDZ}_{2^k}$}{SPDZ2k} MPC and Arithmetic Circuits}
+\label{subsec:mpc-niche}
+
+Although Wave-8 3-adic loses on Apple Silicon CPU due to the absence of 64-bit integer SIMD multipliers, the exact algebraic properties proved in Proposition~\ref{prop:3adic-core} make it uniquely suited to dishonest-majority MPC over $\ZZ_{2^k}$ ($\mathrm{SPDZ}_{2^k}$~\cite{CDE+2018}, Overdrive2k~\cite{OSV2020}), zero-knowledge virtual machines (zkVMs), and FP64-less ASICs:
+\begin{itemize}[leftmargin=*,nosep,topsep=2pt]
+  \item \textbf{Zero Online Communication in Transforms:} Forward and inverse radix-3 cyclotomic transforms consist purely of additions, subtractions, cyclic index permutations, and multiplication by the public ring constant $\mathrm{inv}_3(k)$. In linear secret-sharing MPC over $\ZZ_{2^k}$, every transform stage is 100\% local with \emph{zero} communication rounds.
+  \item \textbf{Zero Bit-Decomposition or Truncation:} Unlike CRT-NTT (which requires converting secret shares modulo $2^k$ into prime moduli $p_r$, incurring expensive bit-decomposition protocols) or 2-adic Nussbaumer (which requires lifting shares to $\ZZ_{2^{k+b}}$ and executing secure truncation by $b$ bits), Wave-8 3-adic operates natively inside $\ZZ_{2^k}$ with $b = 0$ extra bits.
+  \item \textbf{$20.0\times\text{--}53.3\times$ Beaver Triple Reduction:} Because non-linear multiplications occur solely at the leaves of Table~\ref{tab:3adic-trees}, computing a secret-shared negacyclic polynomial product over $\ZZ_{2^k}$ consumes only $52{,}488$ Beaver triples at $N = 1024$ ($20.0\times$ fewer than $1{,}048{,}576$ schoolbook), $104{,}976$ at $N = 2048$ ($40.0\times$ fewer), and $314{,}928$ at $N = 4096$ ($53.3\times$ fewer).
+\end{itemize}
+
+\subsection{Open Problems and Future Engineering Directions}
+\label{subsec:open-problems}
+
+Three concrete technical directions emerge directly from our audit and formalization boundaries:
+\begin{enumerate}[leftmargin=*,nosep,topsep=2pt]
+  \item \textbf{Formal IEEE-754 Normwise Error Proof for Exact 8-Limb FFT ($L \le 18$):} Closing the gap documented in Remark~\ref{rem:lean-scope} requires formalizing a Higham / Gentleman--Sande normwise IEEE-754 \code{binary64} FFT rounding bound~\cite{Higham2002} inside Lean~4 to prove $\max |\mathrm{res}| < 0.5$ unconditionally for $N = 4096, L \le 18$ (while respecting the $L = 64$ boundary).
+  \item \textbf{x86-64 AVX-512 IFMA and 62-Bit Prime CRT-NTT:} Architectures equipped with 52-bit integer SIMD multiply-accumulate (\code{vpmadd52luq}/\code{vpmadd52huq}), combined with 62-bit primes (3 primes instead of 4 for TFHE-128 $\ell = 2, B_g = 2^{42}$), eliminate ARM64 NEON's integer-SIMD handicap and may substantially narrow the gap between CRT-NTT and Exact 8-Limb FFT.
+  \item \textbf{Bandwidth-Adaptive BSK Layouts on DDR5 Servers:} Combining on-the-fly split-limb reconstruction or mixed Crandall-NTT ($128$~KB/poly) scheduling on low-bandwidth server nodes ($30\text{--}60$~GB/s/core) could capture zero-FFT-noise level reductions without incurring a $2.0\times$ DRAM stream penalty.
+\end{enumerate}
+
+\subsection{Artifact Inventory}
+\label{subsec:artifacts}
+
+All code, benchmarks, noise models, and Lean~4.36.0 proofs are self-contained across 13 verified artifacts:
+\begin{itemize}[leftmargin=*,nosep,topsep=2pt]
+  \item \textbf{C11 / ARM64 NEON Kernels:} \code{common.h}, \code{algo\U 3adic.h}, \code{algo\U 2adic\U nussbaumer.h}, \code{algo\U crt\U ntt.h}, \code{algo\U fft\U double.h}, \code{algo\U karatsuba.h}, and \code{exact\U dd\U twiddles.h} (generated by \code{gen\U exact\U dd\U twiddles.py}).
+  \item \textbf{Benchmarks and Analysis:} \code{bench\U main.c} (single-mul exactness and timing), \code{bench\U tfhe\U ep.c} (noise calibration, GLWE phase test, $2{,}048$-bin coherent square-wave test through $L=64$, P-core distinct-BSK DRAM-streaming EP), \code{profile\U breakdown.c} ($N=1024$ stage profiler), \code{plan\U and\U verify.py} (3-adic tree optimizer), and \code{tfhe\U pbs\U noise\U analysis.py} (CGGI19 noise and level solver).
+  \item \textbf{Lean~4.36.0 Formalizations:} \code{PM1\U 3AdicRing.lean} ($12$ audited headline theorems, standalone zero-dependency) and \code{DyadCert/TFHENoise.lean} ($8$ theorems certifying $< 2^{-128}$ TFHE-128 failure probability and the \code{f64x2} margin violations).
+\end{itemize}
+
+\section*{Acknowledgments and Provenance}
+
+Jonas Hertner conceived the research direction, six-paradigm experimental design, hostile-audit verification protocol, and publication scope. Frontier AI research assistants assisted with C11/NEON kernel implementation, Python lattice-estimator and CGGI19 noise modeling, independent hostile-audit scripting, Lean~4.36.0 proof engineering, and manuscript preparation. Every performance measurement reported in this paper was executed live on Apple~M5~Pro hardware, every counterexample and bug fix was verified by runnable C/Python test harnesses, and every formal theorem was machine-checked by the Lean~4.36.0 kernel under standard axioms only.
+
+{\small
+\begin{thebibliography}{99}
+\setlength{\itemsep}{2pt}
+
+\bibitem{APS2015}
+M.~R.~Albrecht, R.~Player, and S.~Scott,
+\emph{On the concrete hardness of Learning with Errors},
+Journal of Mathematical Cryptology \textbf{9}(3), 169--203 (2015).
+
+\bibitem{ADPS2016}
+E.~Alkim, L.~Ducas, T.~P\"oppelmann, and P.~Schwabe,
+\emph{Post-quantum key exchange: A new hope},
+25th USENIX Security Symposium, 327--343 (2016).
+
+\bibitem{BaiGalbraith2014}
+S.~Bai and S.~D.~Galbraith,
+\emph{Lattice decoding attacks on binary LWE},
+ACISP~2014, LNCS~8544, 322--337 (2014).
+
+\bibitem{BEHZ2016}
+J.-C.~Bajard, J.~Eynard, M.~A.~Hasan, and V.~Zucca,
+\emph{A full RNS variant of FV like somewhat homomorphic encryption schemes},
+SAC~2016, LNCS~10532, 423--442 (2016).
+
+\bibitem{BDGL2016}
+A.~Becker, L.~Ducas, N.~Gama, and T.~Laarhoven,
+\emph{New directions in nearest neighbor searching with applications to lattice sieving},
+SODA~2016, 10--24 (2016).
+
+\bibitem{BHK+2022}
+H.~Becker, V.~Hwang, M.~J.~Kannwischer, B.-Y.~Yang, and S.-Y.~Yang,
+\emph{Neon NTT: Faster Dilithium, Kyber, and Saber on Cortex-A72 and Apple M1},
+IACR Trans.\ Cryptographic Hardware and Embedded Systems (TCHES) \textbf{2022}(1), 221--244 (2022).
+
+\bibitem{CantorKaltofen1991}
+D.~G.~Cantor and E.~Kaltofen,
+\emph{On fast multiplication of polynomials over arbitrary algebras},
+Acta Informatica \textbf{28}(7), 693--701 (1991).
+
+\bibitem{CGGI2020}
+I.~Chillotti, N.~Gama, M.~Georgieva, and M.~Izabach\`ene,
+\emph{TFHE: Fast fully homomorphic encryption over the torus},
+Journal of Cryptology \textbf{33}(1), 34--91 (2020).
+
+\bibitem{CDE+2018}
+R.~Cramer, I.~Damg{\aa}rd, D.~Escudero, P.~Scholl, and C.~Xing,
+\emph{$\mathrm{SPD}\ZZ_{2^k}$: Efficient MPC mod $2^k$ for dishonest majority},
+CRYPTO~2018, LNCS~10992, 769--798 (2018).
+
+\bibitem{DKRV2018}
+J.-P.~D'Anvers, A.~Karmakar, S.~Sinha Roy, and F.~Vercauteren,
+\emph{Saber: Module-LWR based key exchange, CPA-secure encryption and CCA-secure KEM},
+AFRICACRYPT~2018, LNCS~10831, 282--305 (2018).
+
+\bibitem{Dekker1971}
+T.~J.~Dekker,
+\emph{A floating-point technique for extending the available precision},
+Numerische Mathematik \textbf{18}(3), 224--242 (1971).
+
+\bibitem{Harvey2014}
+D.~Harvey,
+\emph{Faster arithmetic for number-theoretic transforms},
+Journal of Symbolic Computation \textbf{60}, 113--119 (2014).
+
+\bibitem{DyadCert2026}
+J.~Hertner,
+\emph{DyadCert: Pure-kernel dyadic interval certification in Lean~4.36.0 (module \code{DyadCert.\allowbreak TFHENoise})},
+Companion formalization artifact (2026).
+
+\bibitem{HidaLiBailey2001}
+Y.~Hida, X.~S.~Li, and D.~H.~Bailey,
+\emph{Algorithms for quad-double precision floating point arithmetic},
+15th IEEE Symposium on Computer Arithmetic (ARITH-15), 155--162 (2001).
+
+\bibitem{Higham2002}
+N.~J.~Higham,
+\emph{Accuracy and Stability of Numerical Algorithms},
+2nd ed., SIAM, Philadelphia (2002).
+
+\bibitem{Nussbaumer1980}
+H.~J.~Nussbaumer,
+\emph{Fast polynomial transform algorithms for digital convolution},
+IEEE Trans.\ Acoustics, Speech, and Signal Processing \textbf{28}(2), 205--215 (1980).
+
+\bibitem{OSV2020}
+E.~Orsini, N.~P.~Smart, and F.~Vercauteren,
+\emph{Overdrive2k: Efficient secure MPC over $\ZZ_{2^k}$ from somewhat homomorphic encryption},
+CT-RSA~2020, LNCS~12006, 254--283 (2020).
+
+\bibitem{Schonhage1977}
+A.~Sch\"onhage,
+\emph{Schnelle Multiplikation von Polynomen \"uber K\"orpern der Charakteristik~2},
+Acta Informatica \textbf{7}(4), 395--398 (1977).
+
+\bibitem{ZamaTFHErs}
+Zama,
+\emph{TFHE-rs: A pure Rust implementation of the TFHE scheme for boolean and integer arithmetics over encrypted data (and \code{concrete-fft})},
+\url{https://github.com/zama-ai/tfhe-rs} (2022--2026).
+
+\end{thebibliography}
+}
+
+\end{document}

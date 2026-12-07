@@ -1,0 +1,28 @@
+# Compiled benchmark binaries and objects
+/bench_main
+/bench_tfhe_ep
+/profile_breakdown
+*.o
+*.dSYM/
+
+# Lean build artifacts
+*.olean
+*.ilean
+*.trace
+
+# Python caches
+__pycache__/
+*.pyc
+*.pyo
+
+# LaTeX build intermediates
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# OS files
+.DS_Store
