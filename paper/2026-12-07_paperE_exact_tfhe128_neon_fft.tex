@@ -64,7 +64,7 @@
 
 \title{\textbf{Exact Negacyclic Polynomial Multiplication over $\ZZ_{2^{64}}$ and $\ZZ_{2^{128}}$ on Apple Silicon: Six-Paradigm Shootout, High-Precision TFHE-128 Bootstrapping Speedups, and Formal Verification}}
 
-\author{Jonas Hertner}
+\author{Jonas Hertner\\{\small Independent researcher, Zurich, Switzerland}\\{\small\href{mailto:jonashertner@pm.me}{\texttt{jonashertner@pm.me}}}}
 \date{7~December~2026}
 
 \begin{document}
@@ -72,7 +72,7 @@
 \maketitle
 
 \begin{abstract}
-Negacyclic polynomial multiplication in $R_{t,N} := \ZZ_{2^t}[X]/(X^N + 1)$ ($t \in \{13, 64, 128\}$, $N \in \{256, \dots, 4096\}$) is the dominant kernel of TFHE programmable bootstrapping (PBS), power-of-two lattice schemes (SABER), and $\mathrm{SPDZ}_{2^k}$ MPC. Because $2$ is a zero-divisor in $\ZZ_{2^t}$, $R_{t,N}$ admits no native power-of-two NTT. Production TFHE engines therefore rely on approximate floating-point FFTs (\code{f64}, $53$-bit mantissa; double-double \code{f64x2}, $106$-bit), which hit a precision floor once bootstrapping-key noise drops below $-\log_2 \sigma_{\mathrm{BSK}} > M$. We evaluate six algebraic and SIMD paradigms on Apple~M5~Pro (ARM64 NEON, Apple \code{clang}~21.0.0 \code{-O3 -mcpu=native -ffp-contract=off}) under adversarial exactness tests, P-core distinct-BSK DRAM streaming ($128$--$512$~MiB pools), and Lean~4.36.0 verification. All code, scripts, and proofs are archived at \mbox{\url{https://github.com/jonashertner/exact-tfhe128-neon-fft}} (\code{v1.0.0}).
+Negacyclic polynomial multiplication in $R_{t,N} := \ZZ_{2^t}[X]/(X^N + 1)$ ($t \in \{13, 64, 128\}$, $N \in \{256, \dots, 4096\}$) is the dominant kernel of TFHE programmable bootstrapping (PBS), power-of-two lattice schemes (SABER), and $\mathrm{SPDZ}_{2^k}$ MPC. Because $2$ is a zero-divisor in $\ZZ_{2^t}$, $R_{t,N}$ admits no native power-of-two NTT. Production TFHE engines therefore rely on approximate floating-point FFTs (\code{f64}, $53$-bit mantissa; double-double \code{f64x2}, $106$-bit), which hit a precision floor once bootstrapping-key noise drops below $-\log_2 \sigma_{\mathrm{BSK}} > M$. We evaluate six algebraic and SIMD paradigms on Apple~M5~Pro (ARM64 NEON, Apple \code{clang}~21.0.0 \code{-O3 -mcpu=native -ffp-contract=off}) under adversarial exactness tests, P-core distinct-BSK DRAM streaming ($128$--$512$~MiB pools), and Lean~4.36.0 verification. All code, scripts, and proofs are archived at \mbox{\url{https://github.com/jonashertner/exact-tfhe128-neon-fft}} (\code{v1.0.2}).
 
 For single-polynomial CPU multiplication, signed-balanced 16-bit split-limb half-size ($N/2$) NEON \code{double} FFT beats 60-bit Harvey--Shoup lazy NTT with parallel $O(K)$ RNS-CRT by $2.03\x$--$2.62\x$ on $\ZZ_{2^{64}}$ and $1.44\x$--$2.25\x$ on $\ZZ_{2^{128}}$, and beats fair fully-NEON exact-twiddle \code{f64x2} by $1.32\x$ on $128\x 32$ Cached-$B$ ($74.85\us$ vs.\ $98.93\us$ at $N=4096$). In TFHE-128 External Products, \code{f64x2} wins at equal level $\ell$ ($0.75\x$--$0.86\x$). However, under our calibrated CGGI19 model with exact $(1+kN/2)$ GLWE phase amplification at $N=4096$, $k=2$, $\sigma_{\mathrm{BSK}} = 2^{-126}$ ($\beta=683$, $199.4$-bit Core-SVP), zero FFT noise cuts $\ell\colon 2 \to 1$ ($p=48$) and $\ell\colon 4 \to 2$ ($p=64$), yielding DRAM speedups of $\bm{1.15\x}$--$\bm{1.33\x}$ ($p=48$) and $\bm{1.28\x}$--$\bm{1.38\x}$ ($p=64$) over \code{f64x2} and $\bm{1.28\x}$--$\bm{1.46\x}$ over 4-prime Harvey NTT, trading a $2.0\x$ smaller serialized BSK ($0.49/0.99$ vs.\ $0.99/1.98$~GiB) for a $2.0\x$ larger Fourier BSK in RAM ($1.98/3.96$ vs.\ $0.99/1.98$~GiB at $n_{\mathrm{LWE}}=900$). At high-precision TFHE-64 ($p=26$, $198.9$-bit Core-SVP), cutting $\ell\colon 8 \to 2$ reaches $0.93\x$ DRAM parity ($147.5$ vs.\ $136.9\us$) at $1.0\x$ equal Fourier RAM and $4.0\x$ smaller serialized BSK, whereas low-precision TFHE-64 (\code{2\U 2}/\code{4\U 4}) sees no cut and \code{f64} stays $4\x$--$5\x$ faster.
 
@@ -110,7 +110,7 @@ Experimental cryptographic systems literature frequently suffers from hidden asy
 
 To guard against these failure modes, we subjected our early prototypes to an independent cryptography and systems verification audit. That audit uncovered five concrete pitfalls in our initial benchmarking and analysis: (i)~a $4.0\x$ sign-reversal in Fourier BSK RAM accounting; (ii)~missing output reconstruction ($+17.23\us$) and single-BSK cache reuse in Exact 8-Limb alongside unvectorized untwist/$t=1$ stages in \code{f64x2} and a half-work bug in NTT4/NTT2; (iii)~unreduced Taylor twiddles that inflated $c_{\mathrm{fft}}(\text{\code{f64x2}})$ by $20.2\x$ ($12.7$ vs.\ true $0.63$); (iv)~an omitted $(1 + kN/2)$ GLWE phase secret-key amplification factor and one under-secure $k=1, \sigma_{\mathrm{BSK}}=2^{-105}$ parameter row ($97.8$-bit Core-SVP); and (v)~an overclaim treating an integer dynamic-range bound in Lean~4 as a formal proof of IEEE-754 floating-point FFT exactness.
 
-Every one of those five defects was fixed in code, re-measured under uncontended P-core execution with $128$~MiB--$512$~MiB distinct-BSK streaming pools, cross-checked against an independent offline audit harness on the same Apple~M5~Pro hardware, and documented transparently in this manuscript. All reproducible C11/NEON sources, Python analysis scripts, and standalone Lean~4.36.0 proofs are released at \url{https://github.com/jonashertner/exact-tfhe128-neon-fft} (tag \code{v1.0.0}). Table~\ref{tab:headline-summary} summarizes the complete, post-audit verified picture with explicit trade-offs.
+Every one of those five defects was fixed in code, re-measured under uncontended P-core execution with $128$~MiB--$512$~MiB distinct-BSK streaming pools, cross-checked against an independent offline audit harness on the same Apple~M5~Pro hardware, and documented transparently in this manuscript. All reproducible C11/NEON sources, Python analysis scripts, and standalone Lean~4.36.0 proofs are released at \url{https://github.com/jonashertner/exact-tfhe128-neon-fft} (tag \code{v1.0.2}). Table~\ref{tab:headline-summary} summarizes the complete, post-audit verified picture with explicit trade-offs.
 
 \begin{table}[htbp]
 \centering
@@ -687,7 +687,7 @@ TFHE-64 $p=16$ ($k=1,\; \ell\colon 2 \to 1$) & $0.44\x$ ($96.6$ vs.\ $42.2\us$, 
 
 When an exact floating-point split-limb FFT is deployed inside a security-critical FHE engine (especially one advertising $V_{\mathrm{FFT}} = 0$), random testing is wholly inadequate: random inputs cancel like $\sqrt{N}$, whereas adversarial or structured plaintexts can concentrate energy into a single negacyclic frequency bin.
 
-\subsection[Coherent Spectral Stress Testing and the $L = 64$ Counterexample]{Exhaustive \texorpdfstring{$2{,}048$}{2,048}-Bin Coherent Spectral Stress Testing and the \texorpdfstring{$L = 64$}{L = 64} Counterexample}
+\subsection[Coherent Spectral Stress Testing and the \texorpdfstring{$L = 64$}{L = 64} Counterexample]{Exhaustive \texorpdfstring{$2{,}048$}{2,048}-Bin Coherent Spectral Stress Testing and the \texorpdfstring{$L = 64$}{L = 64} Counterexample}
 \label{subsec:adversarial-L}
 
 Let $L$ denote the number of limb-pair complex products summed into a single output limb accumulator in the frequency domain before the inverse FFT. In our TFHE-128 External Products, the top limb $s = 7$ accumulates:
@@ -854,7 +854,7 @@ Three concrete technical directions emerge directly from our audit and formaliza
 \subsection{Artifact Availability and Inventory}
 \label{subsec:artifacts}
 
-All code, benchmarks, noise-modeling scripts, and Lean~4.36.0 proofs are openly archived in the \code{v1.0.0} release of \url{https://github.com/jonashertner/exact-tfhe128-neon-fft} (15 core build/source/script/proof files) together with the companion \code{DyadCert} repository at \url{https://github.com/jonashertner/dyadcert-safety-lean} (\code{v1.0.0}):
+All code, benchmarks, noise-modeling scripts, and Lean~4.36.0 proofs are openly archived in the \code{v1.0.2} release of \url{https://github.com/jonashertner/exact-tfhe128-neon-fft} (15 core build/source/script/proof files) together with the companion \code{DyadCert} repository at \url{https://github.com/jonashertner/dyadcert-safety-lean} (\code{v1.0.2}):
 \begin{itemize}[leftmargin=*,nosep,topsep=2pt]
   \item \textbf{Build Configuration (1 file):} \code{Makefile} (building all three benchmark drivers with \code{CFLAGS = -O3 -mcpu=native -ffp-contract=off} and verifying the Lean module via \code{make lean}).
   \item \textbf{C11 / ARM64 NEON Kernels and Drivers (\code{src/}, 10 files):} headers \code{src/\allowbreak common.h}, \code{src/\allowbreak algo\U 3adic.h}, \code{src/\allowbreak algo\U 2adic\U nussbaumer.h}, \code{src/\allowbreak algo\U crt\U ntt.h}, \code{src/\allowbreak algo\U fft\U double.h}, \code{src/\allowbreak algo\U karatsuba.h}, and \code{src/\allowbreak exact\U dd\U twiddles.h}; benchmark drivers \code{src/\allowbreak bench\U main.c} (single-mul exactness and timing), \code{src/\allowbreak bench\U tfhe\U ep.c} (noise calibration, GLWE phase test, $2{,}048$-bin coherent square-wave test through $L=64$, P-core distinct-BSK DRAM-streaming EP), and \code{src/\allowbreak profile\U breakdown.c} ($N=1024$ stage profiler).
@@ -934,7 +934,7 @@ Journal of Symbolic Computation \textbf{60}, 113--119 (2014).
 \bibitem{DyadCert2026}
 J.~Hertner,
 \emph{DyadCert: Zero-Trust Pure-Kernel Certification of Nonlinear Control, Neural-Network Robustness, Exact Mixed-Integer Optimization, and High-Precision Encrypted Computing in Lean~4} (module \code{DyadCert.\allowbreak TFHENoise}),
-\url{https://github.com/jonashertner/dyadcert-safety-lean} (\code{v1.0.0}, 2026).
+\url{https://github.com/jonashertner/dyadcert-safety-lean} (\code{v1.0.2}, 2026).
 
 \bibitem{HidaLiBailey2001}
 Y.~Hida, X.~S.~Li, and D.~H.~Bailey,
